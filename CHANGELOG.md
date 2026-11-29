@@ -5,6 +5,24 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [4.5.0] - 2026-11-29
+
+### Fixes
+
+* better address hovers
+* fix race that could lead to displaced folds
+* fix race that could spoil semantic highlights
+
+### New Features
+
+* Interleaving of mixed fold-types is better handled
+
+### Dependencies
+
+* a2-memory-map, binrw, clap, clap_complete
+* lsp-server, serde, serde_json
+* Set the MSRV to 1.85
+
 ## [4.4.2] - 2026-05-03
 
 ### Fixes

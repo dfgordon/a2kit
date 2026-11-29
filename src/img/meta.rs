@@ -20,7 +20,6 @@
 //! These macros will take an arbitrary identifier chain, such as `self.info.sides`,
 //! and resolve it into the appropriate path or JSON fragment.
 
-use log::error;
 use crate::img::{Error,DiskImageType};
 use crate::STDRESULT;
 
@@ -151,7 +150,7 @@ pub fn test_metadata(key_path: &[String], typ: DiskImageType) -> STDRESULT {
     match node.next() {
         Some(key) if key==&typ.to_string() => Ok(()),
         _ => {
-            error!("metadata root did not match `{}`",typ.to_string());
+            log::error!("metadata root did not match `{}`",typ.to_string());
             Err(Box::new(Error::MetadataMismatch))
         }
     }

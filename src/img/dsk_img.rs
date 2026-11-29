@@ -5,7 +5,6 @@
 //! N.b. the ordering cannot be verified until we get up to the file system layer.
 
 use a2kit_macro::DiskStructError;
-use log::{trace,debug,error};
 use crate::img;
 use crate::bios::Block;
 use crate::bios::blocks;
@@ -69,7 +68,7 @@ impl img::DiskImage for Img {
         Ok(self.data.len())
     }
     fn read_block(&mut self,addr: Block) -> Result<Vec<u8>,DYNERR> {
-        trace!("read {}",addr);
+        log::trace!("read {}",addr);
         match addr {
             Block::FAT((_sec1,_secs)) => {
                 let secs_per_track = self.sectors;
@@ -90,7 +89,7 @@ impl img::DiskImage for Img {
         }
     }
     fn write_block(&mut self, addr: Block, dat: &[u8]) -> STDRESULT {
-        trace!("write {}",addr);
+        log::trace!("write {}",addr);
         match addr {
             Block::FAT((_sec1,_secs)) => {
                 let secs_per_track = self.sectors;
@@ -113,9 +112,9 @@ impl img::DiskImage for Img {
     fn read_sector(&mut self,trk: super::Track,sec: super::Sector) -> Result<Vec<u8>,DYNERR> {
         let track = self.get_track(trk.clone())?;
         let [cyl,head,sec] = self.get_rzq(trk,sec)?;
-        trace!("reading {}/{}/{}",cyl,head,sec);
+        log::trace!("reading {}/{}/{}",cyl,head,sec);
         if track>=self.end_track() || sec<1 || sec>self.sectors as usize {
-            error!("track/sector range should be 0-{}/1-{}",self.end_track()-1,self.sectors);
+            log::error!("track/sector range should be 0-{}/1-{}",self.end_track()-1,self.sectors);
             return Err(Box::new(img::Error::SectorAccess));
         }
         let offset = (track*self.sectors as usize + sec - 1)*self.sec_size;
@@ -124,9 +123,9 @@ impl img::DiskImage for Img {
     fn write_sector(&mut self,trk: super::Track,sec: super::Sector,dat: &[u8]) -> STDRESULT {
         let track = self.get_track(trk.clone())?;
         let [cyl,head,sec] = self.get_rzq(trk,sec)?;
-        trace!("writing {}/{}/{}",cyl,head,sec);
+        log::trace!("writing {}/{}/{}",cyl,head,sec);
         if track>=self.end_track() || sec<1 || sec>self.sectors as usize {
-            error!("track/sector range should be 0-{}/1-{}",self.end_track()-1,self.sectors);
+            log::error!("track/sector range should be 0-{}/1-{}",self.end_track()-1,self.sectors);
             return Err(Box::new(img::Error::SectorAccess));
         }
         let offset = (track*self.sectors as usize + sec - 1)*self.sec_size;
@@ -159,7 +158,7 @@ impl img::DiskImage for Img {
             img::DiskKind::D8(l) => l,
             _ => return Err(DiskStructError::UnexpectedValue)
         };
-        debug!("IMG size matches {}",kind);
+        log::debug!("IMG size matches {}",kind);
         let sec_size = layout.sector_size[0];
         let cylinders = layout.cylinders[0];
         let heads = layout.sides();
@@ -189,11 +188,11 @@ impl img::DiskImage for Img {
         return self.data.clone();
     }
     fn get_track_buf(&mut self,_trk: super::Track) -> Result<Vec<u8>,DYNERR> {
-        error!("IMG images have no track bits");
+        log::error!("IMG images have no track bits");
         return Err(Box::new(img::Error::ImageTypeMismatch));
     }
     fn set_track_buf(&mut self,_trk: super::Track,_dat: &[u8]) -> STDRESULT {
-        error!("IMG images have no track bits");
+        log::error!("IMG images have no track bits");
         return Err(Box::new(img::Error::ImageTypeMismatch));
     }
     fn get_track_solution(&mut self,trk: super::Track) -> Result<img::TrackSolution,DYNERR> {        
@@ -222,7 +221,7 @@ impl img::DiskImage for Img {
         }));
     }
     fn get_track_nibbles(&mut self,_trk: super::Track) -> Result<Vec<u8>,DYNERR> {
-        error!("IMG images have no track bits");
+        log::error!("IMG images have no track bits");
         return Err(Box::new(img::Error::ImageTypeMismatch));        
     }
     fn display_track(&self,_bytes: &[u8]) -> String {

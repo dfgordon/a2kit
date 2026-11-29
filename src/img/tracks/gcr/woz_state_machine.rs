@@ -8,6 +8,13 @@
 //! It is not in general necessary to model the system at this level of detail.
 //! The `Method` setting can be used to prevent descending to this level.
 //! 
+//! ## Simplifications
+//! 
+//! * Assume disk is already spinning
+//! * Assume we are already on the desired track
+//! * Instant switching of Q6Q7 (in reality bits are flipped in a sequence)
+//! * Writing is disabled (but handled at higher levels)
+//! 
 //! ## Basic timing parameters for 5.25 inch disks
 //! 
 //! * Time is normalized to the resolution of a WOZ flux track, 1 tick = 125 ns.

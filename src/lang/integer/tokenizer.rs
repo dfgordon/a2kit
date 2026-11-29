@@ -7,7 +7,6 @@ use tree_sitter_integerbasic;
 use crate::lang;
 use crate::lang::{Navigate,Navigation};
 use super::token_maps;
-use log::{warn,error};
 use crate::{STDRESULT,DYNERR};
 
 /// Handles tokenization of Integer BASIC
@@ -44,7 +43,7 @@ impl Navigate for Tokenizer
 				self.tokenized_line.push(bytes[1]);
 				return Ok(Navigation::GotoSibling);
 			}
-			error!("number node did not parse as i16");
+			log::error!("number node did not parse as i16");
 			self.line = "ERR".to_string();
 			return Ok(Navigation::Exit);
 		}
@@ -54,7 +53,7 @@ impl Navigate for Tokenizer
 		if let Some(tok) = self.tok_map.get(curs.node().kind()) {
 			self.tokenized_line.push(*tok);
 			if curs.node().kind().starts_with("com_") {
-				warn!("{} is an immediate mode only command",self.text(curs.node()).to_ascii_uppercase());
+				log::warn!("{} is an immediate mode only command",self.text(curs.node()).to_ascii_uppercase());
 			}
 			return Ok(Navigation::GotoSibling);
 		}
@@ -131,7 +130,7 @@ impl Tokenizer
 			return Err(Box::new(lang::Error::Syntax));
 		}
 		if self.tokenized_line.len()>126 {
-			error!("integer BASIC line too long");
+			log::error!("integer BASIC line too long");
 			return Err(Box::new(lang::Error::Syntax));
 		}
 		self.tokenized_line.insert(0,self.tokenized_line.len() as u8 +2);
@@ -171,11 +170,11 @@ impl Tokenizer
 			let mut escaped: String;
 			for rep in 0..=self.config.detokenizer.max_line_length {
 				if rep==self.config.detokenizer.max_line_length {
-					error!("integer BASIC line is too long");
+					log::error!("integer BASIC line is too long");
 					return Err(Box::new(lang::Error::Syntax));
 				}
 				if addr >= img.len() {
-					error!("program ended while processing line");
+					log::error!("program ended while processing line");
 					return Err(Box::new(lang::Error::Detokenization));
 				}
 				if img[addr]==EOL {
@@ -209,13 +208,13 @@ impl Tokenizer
 						}
 						addr += 1;
 					} else {
-						error!("unrecognized integer BASIC token {} encountered",img[addr]);
+						log::error!("unrecognized integer BASIC token {} encountered",img[addr]);
 						return Err(Box::new(lang::Error::Syntax));
 					}
 				} else if img[addr]>=176 && img[addr]<=185 {
 					// next 2 bytes are a binary number
 					if addr+2 >= img.len() {
-						error!("program ended while processing integer");
+						log::error!("program ended while processing integer");
 						return Err(Box::new(lang::Error::Detokenization));
 					}
 					code += &u16::to_string(&u16::from_le_bytes([img[addr+1],img[addr+2]]));
@@ -226,7 +225,7 @@ impl Tokenizer
 						code += &String::from_utf8(vec![img[addr]-128]).expect("expected negative ASCII was not found");
 						addr += 1;
 						if addr >= img.len() {
-							error!("program ended while processing variable name");
+							log::error!("program ended while processing variable name");
 							return Err(Box::new(lang::Error::Detokenization));
 						}
 					}
@@ -238,13 +237,13 @@ impl Tokenizer
 	/// Given a full RAM image, find the Integer program and detokenize it
 	pub fn detokenize_from_ram(&self,img: &[u8]) -> Result<String,DYNERR> {
 		if img.len() < 0x8000 {
-			error!("RAM image too small {}",img.len());
+			log::error!("RAM image too small {}",img.len());
 			return Err(Box::new(lang::Error::Detokenization));
 		}
 		let addr = img[202] as usize + img[203] as usize * 256;
 		let himem = img[76] as usize + img[77] as usize * 256;
 		if addr >= img.len() || himem > img.len() || addr >= himem {
-			error!("program pointers or RAM image bounds are invalid");
+			log::error!("program pointers or RAM image bounds are invalid");
 			return Err(Box::new(lang::Error::Detokenization));
 		}
 		self.detokenize(&img[addr..himem])

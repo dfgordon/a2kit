@@ -11,17 +11,9 @@
 //! and end in the master file.  The LSP rightly forbids this (display would be confusing),
 //! so such folds are not reported to the client, even though they are calculated by the server.
 //! 
-//! The server puts macros on both the scope stack and the fold stack.  As a result, interleaving
-//! macro definitions and conditional assembly will be flagged as an error:
-//! 
-//! ```asm
-//! MYMAC   MAC
-//!         DO 0
-//!         EOM ; fold error
-//!         FIN
-//! ```
-//! 
-//! In contrast, Merlin will accept this and process it literally.
+//! Interleaving folds can also occur when MAC, LUP, or DUM are interrupted by a conditional.
+//! The server is supposed to handle all such semantics, but will prioritize the folds that
+//! are reported to the client, which may forbid such interleaves.
 
 use std::sync::Arc;
 use std::collections::HashMap;
@@ -52,16 +44,16 @@ pub struct Triggers {
 pub struct Fold {
     /// syntax node kind that started this fold
     pub kind: String,
-    /// is the parent fold generating
-    pub active: bool,
-    /// whether to assemble inside this fold
-    pub asm: bool,
-    /// whether to generate symbols inside this fold
-    pub r#gen: bool,
+    /// is the parent fold generating symbols
+    pub parent_active: bool,
+    /// is this fold generating symbols
+    pub this_active: bool,
     /// is this an `END` fold
     pub is_end: bool,
     /// start of the fold
     pub start: lsp::Location,
+    /// start of parent fold
+    pub parent_start: Option<lsp::Location>
 }
 
 #[derive(Clone)]
@@ -78,13 +70,27 @@ pub struct Context {
     op_book: OperationHandbook,
     psop_book: PseudoOperationHandbook,
     xc_count: usize,
+    /// Macros are allowed to have multiple entry points.
+    /// This increments as they are encountered, and is reset by EOM.
+    mac_entries: usize,
+    /// Dummy sections are allowed to have multiple entry points.
+    /// This increments as they are encountered and is reset by DEND.
+    dum_entries: usize,
+    /// Nested loops are not allowed in Merlin (most versions seem to fail silently),
+    /// so we track them only for the sake of error analysis.
+    loop_depth: usize,
+    /// actions to take strictly between the lines
     pub trigs: Triggers,
     /// stack of symbols representing the current scope
     symbol_stack: Vec<Symbol>,
     /// stack of document info for include descents
     source_stack: Vec<Source>,
-    /// stack of folding ranges for conditionals and loops
+    /// Stack of folding ranges for any kind of fold, mainly for generating ranges for LSP.
+    /// Only folds suitable for display will be kept.
     fold_stack: Vec<Fold>,
+    orphaned_mac: Vec<Fold>,
+    orphaned_lup: Vec<Fold>,
+    orphaned_dum: Vec<Fold>,
     /// built and consumed/cleared as lines are processed
     pub running_docstring: String,
     /// helps continue analysis of fold arguments
@@ -109,9 +115,14 @@ impl Triggers {
 }
 
 impl Fold {
-    fn new(kind: String,active: bool,asm: bool,r#gen: bool,is_end: bool,start: lsp::Location) -> Self {
+    fn new(kind: String, parent_active: bool, this_active: bool, is_end: bool, start: lsp::Location, parent_start: Option<lsp::Location>) -> Self {
         Self {
-            kind,active,asm,r#gen,is_end,start
+            kind,
+            parent_active,
+            this_active,
+            is_end,
+            start,
+            parent_start
         }
     }
 }
@@ -136,10 +147,16 @@ impl Context {
             op_book: OperationHandbook::new(),
             psop_book: PseudoOperationHandbook::new(),
             xc_count: 0,
+            mac_entries: 0,
+            dum_entries: 0,
+            loop_depth: 0,
             trigs: Triggers::new(),
             symbol_stack: Vec::new(),
             source_stack: Vec::new(),
             fold_stack: Vec::new(),
+            orphaned_dum: Vec::new(),
+            orphaned_lup: Vec::new(),
+            orphaned_mac: Vec::new(),
             running_docstring: String::new(),
             fold_just_started: false
         }
@@ -151,9 +168,16 @@ impl Context {
         };
     }
     pub fn reset_for_pass(&mut self) {
+        self.mac_entries = 0;
+        self.dum_entries = 0;
+        self.loop_depth = 0;
+        self.trigs = Triggers::new();
         self.symbol_stack = Vec::new();
         self.source_stack = Vec::new();
         self.fold_stack = Vec::new();
+        self.orphaned_dum = Vec::new();
+        self.orphaned_lup = Vec::new();
+        self.orphaned_mac = Vec::new();
         self.fold_just_started = false;
     }
     pub fn set_config(&mut self,config: Settings) {
@@ -168,8 +192,16 @@ impl Context {
     /// returns conditional assembly booleans (asm,gen,is_end)
     pub fn cond_asm(&self) -> (bool,bool,bool) {
         match self.fold_stack.last() {
-            Some(fold) => (fold.asm || self.fold_just_started,fold.r#gen || self.fold_just_started,fold.is_end),
-            None => (true,true,false)
+            Some(fold) => (
+                fold.this_active && self.dum_entries == 0 || self.fold_just_started,
+                fold.this_active || self.fold_just_started,
+                fold.is_end
+            ),
+            None => (
+                self.dum_entries == 0,
+                true,
+                false
+            )
         }
     }
     /// borrow the processor operation handbook
@@ -227,48 +259,74 @@ impl Context {
     pub fn exit_source(&mut self) -> Option<Source> {
         self.source_stack.pop()
     }
-    /// Enter or exit a folding range and set conditional flags.
+    /// Enter or exit a folding range.
+    /// 
+    /// This function handles both calculating folding ranges for the editor client,
+    /// and setting flags. The "active" flag is determined by DO, IF, ELSE, and FIN.
+    /// In particular, it is not affected by DUM or MAC.
+    /// 
+    /// When a fold is opened, the type of fold along with the current flags are used
+    /// to set the new flags. The active flag is the only one that lives on the fold
+    /// stack, the others are essentially global booleans, although for analysis purposes
+    /// we track them using a counter.
+    /// 
+    /// When a fold is closed, it may close multiple folding ranges,
+    /// which are added to the return vector.
+    /// Closing a fold also means popping the fold stack, which naturally restores
+    /// the active flag. Conditional folds have to be worked out unconditionally.
+    /// Other kinds (DUM, LUP, MAC) are dropped if display would be too complicated.
+    /// This does not compromise the accuracy of the flags.
+    /// 
     /// kind is the syntax tree node kind.
     /// Panics if the kind is not a folding kind.
     /// Fold starters are END, DUM, DO, IF, ELSE, LUP, MAC
     /// Fold enders are ELSE, FIN, --^, DEND, EOM.
-    /// N.b. ELSE both starts and ends, END actually starts, and EOM can produce multiple folding ranges.
+    /// N.b. ELSE both starts and ends, END actually starts.
+    /// Both EOM and DEND can produce multiple folding ranges.
     pub fn folding_range(&mut self, kind: &str, rng: lsp::Range, loc: lsp::Location, arg: i64, diagnostics: Option<&mut Vec<lsp::Diagnostic>>) -> Vec<lsp::FoldingRange> {
+        // The caller is expected to filter on kind before this is called, so we can afford to do some unconditional setup work.
         let mut ans = Vec::new();
+        // The start_locs are used to define the folding ranges at the end.
+        // This is a vector because EOM closes all MAC, and DEND closes all DUM.
         let mut start_locs = Vec::new();
         let mut diag = Vec::new();
-        let (parent_asm,parent_gen,parent_end) = match self.fold_stack.last() {
-            Some(fold) => (fold.asm,fold.r#gen,fold.is_end),
-            None => (true,true,false)
+        let (grand_active,parent_active,parent_is_end,parent_start) = match self.fold_stack.last() {
+            Some(fold) => (fold.parent_active,fold.this_active,fold.is_end,Some(fold.start.clone())),
+            None => (true,true,false,None)
         };
-        if parent_end {
+        if parent_is_end {
             return ans;
         }
-        let active = parent_asm || parent_gen; // this fold is active it the parent is assembling or generating
         let curr_rng = loc.range.clone();
         let curr_uri = loc.uri.clone();
         let fold_depth = self.fold_stack.len();
         match kind {
-            "psop_end" => if active {
-                self.fold_stack.push(Fold::new(kind.to_string(),true,false,false,true,loc))
+
+            // Fold Openers
+
+            "psop_end" => if parent_active {
+                self.open_orphans(vec!["psop_dum","psop_lup","psop_mac"]);
+                self.fold_stack.push(Fold::new(kind.to_string(),true,false,true,loc,parent_start))
             },
-            "psop_dum" => self.fold_stack.push(Fold::new(kind.to_string(),active,false,active,false,loc)),
-            "psop_do" | "psop_if" => self.fold_stack.push(Fold::new(kind.to_string(),active,parent_asm && arg!=0,parent_gen && arg!=0,false,loc)),
+            "psop_do" | "psop_if" => {
+                self.open_orphans(vec!["psop_dum","psop_lup","psop_mac"]);
+                self.fold_stack.push(Fold::new(kind.to_string(),parent_active,arg!=0 && parent_active,false,loc,parent_start))
+            },
             "psop_else" => {
                 let d1 = basic_diag(rng,"unmatched ELSE",lsp::DiagnosticSeverity::ERROR);
+                self.open_orphans(vec!["psop_dum","psop_lup","psop_mac"]);
                 if let Some(prev) = self.fold_stack.last() {
                     if ["psop_do","psop_if","psop_else"].contains(&prev.kind.as_str()) {
                         start_locs.push(prev.start.clone());
                         self.close_one_fold(&mut diag);
-                        let (grand_asm,grand_gen) = match self.fold_stack.last() {
-                            Some(fold) => (fold.asm,fold.r#gen),
-                            None => (true,true)
-                        };
-                        self.fold_stack.push(Fold::new(kind.to_string(),
-                            grand_asm || grand_gen,
-                            grand_asm && !parent_asm,
-                            grand_gen && !parent_gen,
-                            false,loc));
+                        self.fold_stack.push(Fold::new(
+                            kind.to_string(),
+                            grand_active,
+                            grand_active && !parent_active,
+                            false,
+                            loc,
+                            parent_start
+                        ));
                     } else {
                         diag.push(d1);
                     }
@@ -276,28 +334,33 @@ impl Context {
                     diag.push(d1);
                 }
             },
-            "psop_lup" => self.fold_stack.push(Fold::new(kind.to_string(),active,parent_asm,parent_gen,false,loc)),
+            "psop_dum" => {
+                self.dum_entries += if parent_active {1} else {0};
+                self.fold_stack.push(Fold::new(kind.to_string(),parent_active,parent_active,false,loc,parent_start))
+            },
+            "psop_lup" => {
+                self.loop_depth += if parent_active {1} else {0};
+                if parent_active && self.loop_depth > 1 {
+                    diag.push(basic_diag(rng,"nested loops are not allowed",lsp::DiagnosticSeverity::ERROR));
+                }
+                self.fold_stack.push(Fold::new(kind.to_string(),parent_active,parent_active,false,loc,parent_start))
+            },
             "psop_mac" => {
-                let mut hole = false;
-                let mut some_mac = false;
-                let mut some_effect: Option<String> = None;
-                for fold in &self.fold_stack {
-                    some_mac = some_mac || fold.kind=="psop_mac";
-                    hole = some_mac && fold.kind!="psop_mac";
+                self.mac_entries += if parent_active {1} else {0};
+                for fold in self.fold_stack.iter().rev() {
                     if fold.kind=="psop_do" || fold.kind=="psop_if" || fold.kind=="psop_dum" || fold.kind=="psop_else" {
-                        some_effect = Some(fold.kind[5..].to_string().to_uppercase());
+                        let effect = fold.kind[5..].to_string().to_uppercase();
+                        diag.push(basic_diag(rng,&format!("MAC enclosed in {} is unnecessary and invites trouble",effect),lsp::DiagnosticSeverity::WARNING));
                     }
                 }
-                if hole {
-                    diag.push(basic_diag(rng,"starting MAC is interrupted by another fold",lsp::DiagnosticSeverity::WARNING));
-                }
-                if let Some(effect) = some_effect {
-                    diag.push(basic_diag(rng,&format!("MAC enclosed in {} is unnecessary and invites trouble",effect),lsp::DiagnosticSeverity::WARNING));
-                }
-                self.fold_stack.push(Fold::new(kind.to_string(),true,false,true,false,loc))
+                self.fold_stack.push(Fold::new(kind.to_string(),parent_active,parent_active,false,loc,parent_start))
             },
+
+            // Fold Closers
+
             "psop_fin" => {
                 let d1 = basic_diag(rng, "unmatched FIN",lsp::DiagnosticSeverity::ERROR);
+                self.open_orphans(vec!["psop_dum","psop_lup","psop_mac"]);
                 if let Some(prev) = self.fold_stack.last() {
                     if ["psop_do","psop_if","psop_else"].contains(&prev.kind.as_str()) {
                         start_locs.push(prev.start.clone());
@@ -310,29 +373,26 @@ impl Context {
                 }
             },
             "psop_end_lup" => {
-                let d1 = basic_diag(rng, "unmatched end of loop",lsp::DiagnosticSeverity::ERROR);
+                self.open_orphans(vec!["psop_dum","psop_mac"]);
+                if parent_active && self.loop_depth > 0 {
+                    self.loop_depth -= 1;
+                } else if parent_active && self.loop_depth == 0 {
+                    diag.push(basic_diag(rng, "unmatched end of loop",lsp::DiagnosticSeverity::ERROR));
+                }
                 if let Some(prev) = self.fold_stack.last() {
                     if prev.kind == "psop_lup" {
                         start_locs.push(prev.start.clone());
                         self.close_one_fold(&mut diag);
-                    } else {
-                        diag.push(d1);
                     }
-                } else {
-                    diag.push(d1);
                 }
+                start_locs.append(&mut self.close_orphans("psop_lup",parent_active,&parent_start));
             },
             "psop_eom" => {
-                let d1 = basic_diag(rng, "unmatched end of macro (EOM terminates all preceding MAC)",lsp::DiagnosticSeverity::ERROR);
-                if let Some(prev) = self.fold_stack.last() {
-                    if prev.kind == "psop_mac" {
-                        start_locs.push(prev.start.clone());
-                        self.close_one_fold(&mut diag);
-                    } else {
-                        diag.push(d1);
-                    }
-                } else {
-                    diag.push(d1);
+                self.open_orphans(vec!["psop_dum","psop_lup"]);
+                if parent_active && self.mac_entries > 0 {
+                    self.mac_entries = 0;
+                } else if parent_active && self.mac_entries == 0 {
+                    diag.push(basic_diag(rng, "unmatched end of macro (EOM terminates all preceding MAC)",lsp::DiagnosticSeverity::ERROR));
                 }
                 while let Some(prev) = self.fold_stack.last() {
                     if prev.kind == "psop_mac" {
@@ -342,25 +402,25 @@ impl Context {
                         break;
                     }
                 }
-                for fold in &self.fold_stack {
-                    if fold.kind == "psop_mac" {
-                        diag.push(basic_diag(rng,"could not reach starting MAC due to another fold",lsp::DiagnosticSeverity::WARNING));
-                    }
-                }
-            }
+                start_locs.append(&mut self.close_orphans("psop_mac",parent_active,&parent_start));
+            },
             "psop_dend" => {
-                let d1 = basic_diag(rng, "unmatched DEND",lsp::DiagnosticSeverity::ERROR);
-                if let Some(prev) = self.fold_stack.last() {
+                self.open_orphans(vec!["psop_lup","psop_mac"]);
+                if parent_active && self.dum_entries > 0 {
+                    self.dum_entries = 0;
+                } else if parent_active && self.dum_entries == 0 {
+                    diag.push(basic_diag(rng, "unmatched DEND (DEND terminates all preceding DUM)",lsp::DiagnosticSeverity::ERROR));
+                }
+                while let Some(prev) = self.fold_stack.last() {
                     if prev.kind == "psop_dum" {
                         start_locs.push(prev.start.clone());
                         self.close_one_fold(&mut diag);
                     } else {
-                        diag.push(d1);
+                        break;
                     }
-                } else {
-                    diag.push(d1);
                 }
-            }
+                start_locs.append(&mut self.close_orphans("psop_dum",parent_active,&parent_start));
+            },
             _ => panic!("unexpected folding range kind")
         };
 
@@ -400,9 +460,30 @@ impl Context {
             true => line_count -1,
             false => 0
         };
+        let mut add_to_diag_set = |diag,fold: Fold| {
+            if let Some(v) = diagnostic_set.get_mut(fold.start.uri.as_str()) {
+                v.push(diag);
+            } else {
+                diagnostic_set.insert(fold.start.uri.to_string(),vec![diag]);
+            }
+        };
         let end_loc = lsp::Location::new(doc.uri.clone(), lsp::Range::new(
             lsp::Position::new(end_line,0),
             lsp::Position::new(end_line,0)));
+        if let Some(severity) = self.config.flag.unclosed_folds {
+            while let Some(orphan) = self.orphaned_dum.pop() {
+                let d = basic_diag(orphan.start.range,"DUM is never closed",severity);
+                add_to_diag_set(d,orphan);
+            }
+            while let Some(orphan) = self.orphaned_lup.pop() {
+                let d = basic_diag(orphan.start.range,"LUP is never closed",severity);
+                add_to_diag_set(d,orphan);
+            }
+            while let Some(orphan) = self.orphaned_mac.pop() {
+                let d = basic_diag(orphan.start.range,"MAC is never closed",severity);
+                add_to_diag_set(d,orphan);
+            }
+        }
         while let Some(fold) = self.fold_stack.pop() {
             let mut new_diag = None;
             if fold.is_end {
@@ -429,17 +510,69 @@ impl Context {
                 new_diag = Some(basic_diag(fold.start.range, "folding range is never closed",self.config.flag.unclosed_folds.unwrap()));
             }
             if let Some(diag) = new_diag {
-                if let Some(v) = diagnostic_set.get_mut(fold.start.uri.as_str()) {
-                    v.push(diag);
-                } else {
-                    diagnostic_set.insert(fold.start.uri.to_string(),vec![diag]);
-                }
+                add_to_diag_set(diag,fold);
             }
         }
     }
+    /// Pop specified node kinds. We are deliberately orphaning folds that are blocking
+    /// a more important fold from closing. Analysis is still correct, and even the
+    /// client's folds can still be recovered in some cases, see `close_orphans`.
+    /// Should never be needed for the first priority folds (DO, IF, ELSE).
+    fn open_orphans(&mut self,node_kinds: Vec<&str>) {
+        while let Some(fold) = self.fold_stack.pop() {
+            if node_kinds.contains(&fold.kind.as_str()) {
+                if fold.this_active {
+                    match fold.kind.as_str() {
+                        "psop_dum" => self.orphaned_dum.push(fold),
+                        "psop_lup" => self.orphaned_lup.push(fold),
+                        "psop_mac" => self.orphaned_mac.push(fold),
+                        _ => continue
+                    };
+                }
+            } else {
+                self.fold_stack.push(fold);
+                break;
+            }
+        }
+    }
+    /// This returns empty unless node_kind is psop_dum, psop_lup, or psop_mac and parent_active.
+    /// In those cases, Merlin semantics are such that we can assume any active
+    /// opener is closed by the corresponding closer.
+    /// If the opening and closing folds have the same parent fold, the starting
+    /// location is returned in the vector, so the caller can save the range.
+    /// If not, there is an interleave that most clients will not
+    /// handle, and therefore that starting location is dropped with the orphan.
+    fn close_orphans(&mut self, node_kind: &str, parent_active: bool, parent_start: &Option<lsp::Location>) -> Vec<lsp::Location> {
+        // assume only active openers were put on the orphan stacks
+        let mut ans = Vec::new();
+        if !parent_active {
+            return ans;
+        }
+        let (max_iters, stack) = match node_kind {
+            "psop_dum" => (100,&mut self.orphaned_dum),
+            "psop_lup" => (1,&mut self.orphaned_lup),
+            "psop_mac" => (100,&mut self.orphaned_mac),
+            _ => return ans
+        };
+        // pop unconditionally, but only put some on the fold list
+        let mut iters = 0;
+        while let Some(opener) = stack.pop() {
+            if opener.parent_start == *parent_start {
+                ans.push(opener.start)
+            }
+            iters += 1;
+            if iters >= max_iters {
+                break;
+            }
+        }
+        ans
+    }
+    /// Pop the fold stack and apply dimming effect to the folding range if necessary.
     pub fn close_one_fold(&mut self, diagnostics: &mut Vec<lsp::Diagnostic>) {
         if let Some(fold) = self.fold_stack.pop() {
-            if fold.active && !fold.r#gen {
+            // This logic dims if inactive, unless the parent is inactive.
+            // This is because an inactive parent will also dim.
+            if !fold.this_active && fold.parent_active {
                 let message = match fold.kind.as_str() {
                     "psop_do" => "assembly disabled by DO",
                     "psop_if" => "assembly disabled by IF",

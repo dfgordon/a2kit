@@ -6,7 +6,6 @@
 use clap;
 use std::io::Write;
 use std::str::FromStr;
-use log::error;
 use super::{ItemType,CommandError};
 use crate::img::DiskImage;
 use crate::img::tracks::Method;
@@ -79,7 +78,7 @@ pub fn get_meta(cmd: &clap::ArgMatches) -> STDRESULT {
                 }
                 Some(selection) => {
                     if selection.chars().next()!=Some('/') {
-                        error!("selection string should start with `/`");
+                        log::error!("selection string should start with `/`");
                         return Err(Box::new(CommandError::KeyNotFound));
                     }
                     match json::parse(&img.get_metadata(None)) {

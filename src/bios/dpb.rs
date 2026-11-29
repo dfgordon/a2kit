@@ -5,7 +5,6 @@
 //! a few likely DPB's on hand to try heuristically.
 
 use crate::fs::cpm::types::{DIR_ENTRY_SIZE,LOGICAL_EXTENT_SIZE,RECORD_SIZE};
-use log::debug;
 use std::fmt;
 
 /// The Disk Parameter Block (DPB) was introduced with CP/M v2.
@@ -248,19 +247,19 @@ impl DiskParameterBlock {
     pub fn verify(&self) -> bool {
         // n.b. order of these checks can matter
         if self.bsh<3 || self.bsh>7 {
-            debug!("BSH is invalid");
+            log::debug!("BSH is invalid");
             return false;
         }
         if self.blm as usize!=num_traits::pow(2,self.bsh as usize)-1 {
-            debug!("BLM must be 2^BSH-1");
+            log::debug!("BLM must be 2^BSH-1");
             return false;
         }
         if self.dsm>0x7fff {
-            debug!("block count exceeds maximum");
+            log::debug!("block count exceeds maximum");
             return false;
         }
         if self.bsh==3 && self.dsm>0xff {
-            debug!("block count exceeds maximum for 1K blocks");
+            log::debug!("block count exceeds maximum for 1K blocks");
             return false;
         }
         let bls = (128 as usize) << self.bsh as usize;
@@ -269,18 +268,18 @@ impl DiskParameterBlock {
             _ => 8*bls/LOGICAL_EXTENT_SIZE - 1
         };
         if self.exm as usize > max_exm {
-            debug!("too many logical extents");
+            log::debug!("too many logical extents");
             return false;
         }
         match self.exm {
             0b0 | 0b1 | 0b11 | 0b111 | 0b1111 => {},
             _ => {
-                debug!("invalid extent mask {}",self.exm);
+                log::debug!("invalid extent mask {}",self.exm);
                 return false;
             }
         }
         if self.drm as usize + 1 > 16*bls/32 {
-            debug!("directory exceeds 16 blocks");
+            log::debug!("directory exceeds 16 blocks");
             return false;
         }
         let mut mask16 = self.al0 as u16 * 256 + self.al1 as u16;
@@ -294,11 +293,11 @@ impl DiskParameterBlock {
             }
         }
         if (contiguous_dir_blocks as usize) < (self.drm as usize + 1)*32/bls {
-            debug!("block map fails to cover directory : {} contiguous blocks were provided",contiguous_dir_blocks);
+            log::debug!("block map fails to cover directory : {} contiguous blocks were provided",contiguous_dir_blocks);
             return false;
         }
         if self.dir_blocks() > self.user_blocks() {
-            debug!("directory end block out of range");
+            log::debug!("directory end block out of range");
             return false;
         }
         return true;

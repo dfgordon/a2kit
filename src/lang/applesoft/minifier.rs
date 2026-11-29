@@ -1,7 +1,6 @@
 //! Module containing the Applesoft minifier
 
 use json;
-use log::error;
 use tree_sitter;
 use tree_sitter_applesoft;
 use std::collections::{HashSet,HashMap};
@@ -519,7 +518,7 @@ impl Minifier
 			return Ok(program.to_string());
 		}
 		if self.flags & FLAG_SAFE == 0 {
-			error!("incompatible flags");
+			log::error!("incompatible flags");
 			return Err(Box::new(crate::commands::CommandError::InvalidCommand));
 		}
 		//self.minify_stage1(program)

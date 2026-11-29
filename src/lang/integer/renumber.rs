@@ -7,7 +7,6 @@ use crate::lang;
 use crate::lang::Navigate;
 use crate::lang::linenum::{LabelInformation,Renumber};
 use std::collections::{HashSet,BTreeMap};
-use log::{error,debug};
 use crate::{STDRESULT,DYNERR};
 
 pub mod flags {
@@ -162,7 +161,7 @@ impl Renumberer {
                 ln = label[0].rng.start.line;
             }
         }
-        debug!("renumber rows {} to {}",l0,ln);
+        log::debug!("renumber rows {} to {}",l0,ln);
         let ext_sel = match l0 <= ln {
             true => Some(Range::new(Position::new(l0,0),Position::new(ln+1,0))),
             false => None
@@ -173,17 +172,17 @@ impl Renumberer {
             self.flags & flags::PASS_OVER_REFS == 0,
             self.flags & flags::REORDER > 0, 0, 32767, self.external_refs.clone()) {
             Ok(edits) => {
-                debug!("apply the main edits");
+                log::debug!("apply the main edits");
                 match lang::apply_edits(source, &edits, 0) {
                     Ok(ans) => Ok(ans),
                     Err(e) => {
-                        error!("apply edits failed");
+                        log::error!("apply edits failed");
                         Err(e)
                     }
                 }
             },
             Err(s) => {
-                error!("{}",s);
+                log::error!("{}",s);
                 Err(Box::new(lang::Error::LineNumber))
             }
         }

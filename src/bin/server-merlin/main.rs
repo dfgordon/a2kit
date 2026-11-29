@@ -53,7 +53,6 @@ struct AnalysisResult {
     folding: Vec<lsp::FoldingRange>,
     symbols: merlin::Symbols,
     workspace: merlin::Workspace,
-    forced: bool
 }
 
 /// Send log messages to the client.
@@ -123,7 +122,7 @@ fn refresh_semantic_highlights(connection: &lsp_server::Connection) -> Result<()
 
 /// parse the response to the configuration request
 fn parse_configuration(resp: lsp_server::Response) -> Result<merlin::settings::Settings,Box<dyn Error>> {
-    if let Some(result) = resp.result {
+    if let Ok(result) = resp.response_result {
         if let Some(ary) = result.as_array() {
             // This loop always exits in the first iteration, since we only requested 1 item
             for item in ary {
@@ -152,7 +151,7 @@ fn launch_analysis_thread(analyzer: Arc<Mutex<Analyzer>>, doc: a2kit::lang::Docu
     std::thread::spawn( move || {
         match analyzer.lock() {
             Ok(mut analyzer) => {
-                let forced = match ws_scan {
+                let _forced = match ws_scan {
                     WorkspaceScanMethod::None => false,
                     WorkspaceScanMethod::UseCheckpoints => {
                         match analyzer.rescan_workspace(false) {
@@ -173,7 +172,6 @@ fn launch_analysis_thread(analyzer: Arc<Mutex<Analyzer>>, doc: a2kit::lang::Docu
                         folding: analyzer.get_folds(&doc),
                         symbols: analyzer.get_symbols(),
                         workspace: analyzer.get_workspace().clone(),
-                        forced
                     }),
                     Err(_) => None
                 }
@@ -387,8 +385,10 @@ fn main() -> Result<(), Box<dyn Error + Sync + Send>> {
                         tools.assembler.use_shared_symbols(chkpt.shared_symbols());
                     }
                     push_diagnostics(&connection, result.uri, result.version, result.diagnostics);
-                    if result.forced {
-                        refresh_semantic_highlights(&connection).expect("refresh request failed");
+                    // used to be guarded by result.forced, but this can be susceptible to race condition
+                    // where old symbols are used for new highlights
+                    if let Err(e) = refresh_semantic_highlights(&connection) {
+                        logger(&connection, &format!("could not request semantic tokens refresh: {}",e));
                     }
                 }
             }

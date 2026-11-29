@@ -8,7 +8,6 @@ use crate::img;
 use crate::bios::Block;
 
 use a2kit_macro::DiskStructError;
-use log::{trace,debug,error};
 use super::BlockLayout;
 use crate::{STDRESULT,DYNERR};
 
@@ -65,14 +64,14 @@ impl img::DiskImage for PO {
         Ok(self.data.len())
     }
     fn read_block(&mut self,addr: Block) -> Result<Vec<u8>,DYNERR> {
-        trace!("read {}",addr);
+        log::trace!("read {}",addr);
         match addr {
             Block::PO(block) => Ok(self.data[block*BLOCK_SIZE..(block+1)*BLOCK_SIZE].to_vec()),
             _ => Err(Box::new(img::Error::ImageTypeMismatch)),
         }
     }
     fn write_block(&mut self, addr: Block, dat: &[u8]) -> STDRESULT {
-        trace!("write {}",addr);
+        log::trace!("write {}",addr);
         match addr {
             Block::PO(block) => {
                 let padded = super::quantize_block(dat, BLOCK_SIZE);
@@ -83,11 +82,11 @@ impl img::DiskImage for PO {
         }
     }
     fn read_sector(&mut self,_trk: super::Track,_sec: super::Sector) -> Result<Vec<u8>,DYNERR> {
-        debug!("logical disk cannot access sectors");
+        log::debug!("logical disk cannot access sectors");
         Err(Box::new(img::Error::ImageTypeMismatch))
     }
     fn write_sector(&mut self,_trk: super::Track,_sec: super::Sector,_dat: &[u8]) -> STDRESULT {
-        debug!("logical disk cannot access sectors");
+        log::debug!("logical disk cannot access sectors");
         Err(Box::new(img::Error::ImageTypeMismatch))
     }
     fn from_bytes(data: &[u8]) -> Result<Self,DiskStructError> {
@@ -118,18 +117,18 @@ impl img::DiskImage for PO {
         return self.data.clone();
     }
     fn get_track_buf(&mut self,_trk: super::Track) -> Result<Vec<u8>,DYNERR> {
-        error!("PO images have no track bits");
+        log::error!("PO images have no track bits");
         return Err(Box::new(img::Error::ImageTypeMismatch));
     }
     fn set_track_buf(&mut self,_trk: super::Track,_dat: &[u8]) -> STDRESULT {
-        error!("PO images have no track bits");
+        log::error!("PO images have no track bits");
         return Err(Box::new(img::Error::ImageTypeMismatch));
     }
     fn get_track_solution(&mut self,_trk: super::Track) -> Result<img::TrackSolution,DYNERR> {        
         return Err(Box::new(img::Error::ImageTypeMismatch));
     }
     fn get_track_nibbles(&mut self,_trk: super::Track) -> Result<Vec<u8>,DYNERR> {
-        error!("PO images have no track bits");
+        log::error!("PO images have no track bits");
         return Err(Box::new(img::Error::ImageTypeMismatch));        
     }
     fn display_track(&self,_bytes: &[u8]) -> String {

@@ -7,7 +7,6 @@ use tree_sitter;
 use lsp_types::{TextEdit,Range,Position};
 use crate::lang;
 use std::collections::{HashSet,BTreeMap};
-use log::{trace,debug};
 use crate::DYNERR;
 
 #[derive(Clone)]
@@ -30,7 +29,7 @@ pub trait Renumber {
     fn get_one(curs: &tree_sitter::TreeCursor,source: &str,row: isize) -> Result<(usize,LabelInformation),DYNERR> {
         if let Some(num) = lang::node_integer(&curs.node(), source) {
             let txt = lang::node_text(&curs.node(), source);
-            trace!("found line number {} at row {}",num,row);
+            log::trace!("found line number {} at row {}",num,row);
             return Ok((num, LabelInformation {
                 rng: lang::lsp_range(curs.node().range(),row,0),
                 leading_space: txt.len() - txt.trim_start().len(),
@@ -205,7 +204,7 @@ pub trait Renumber {
         // Returning overlapping edits, insertions, and deletions doesn't work.
         let mut ans: Vec<TextEdit> = Vec::new();
         if insert_pos.line != sel.start.line {
-            debug!("applying pre-edits for move");
+            log::debug!("applying pre-edits for move");
             let updated_sel = match lang::apply_edits(&sel_txt, &sel_edits, sel.start.line) {
                 Ok(s) => s,
                 Err(_) => return Err("apply edits failed".to_string())

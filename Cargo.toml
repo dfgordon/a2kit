@@ -1,13 +1,13 @@
 [package]
 name = "a2kit"
-version = "4.4.2"
+version = "4.5.0"
 edition = "2024"
+rust-version = "1.85"  # MSRV
 readme = "README.md"
 license = "MIT"
 description = "Retro disk image and language utility"
 keywords = ["retro","disk","apple","cpm","dos"]
 repository = "https://github.com/dfgordon/a2kit"
-homepage = "https://github.com/dfgordon/a2kit"
 
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
 
@@ -18,7 +18,7 @@ globset = "0.4.14"
 bit-vec = "0.9.1"
 env_logger = "0.11.3"
 hex = "0.4.3"
-a2-memory-map = "1.0.4"
+a2-memory-map = "1.1.0"
 tree-sitter = "0.25.8"
 tree-sitter-applesoft = "5.0.0"
 tree-sitter-integerbasic = "3.0.0"
@@ -26,12 +26,12 @@ tree-sitter-merlin6502 = "4.0.0"
 lsp-types = "0.97.0"
 fluent-uri = "0.4.1"
 url = "2.5.4"
-lsp-server = "0.7.6"
-clap = {version="4.5.4",features=["cargo"]}
-clap_complete = "4.5.4"
+lsp-server = "0.10.0"
+clap = {version="4.6.10",features=["cargo"]}
+clap_complete = "4.6.12"
 json = "0.12"
-serde = "1.0.116"
-serde_json = "1.0.116"
+serde = "1.0.229"
+serde_json = "1.0.154"
 math-parse = "1.0.2"
 chrono = "0.4.35"
 regex = "1.10"
@@ -43,7 +43,7 @@ num-derive = "0.4"
 a2kit_macro = "1.0.0"
 a2kit_macro_derive = "1.0.0"
 retrocompressor = "1.0.0"
-binrw="0.15.0"
+binrw="0.15.2"
 
 [dev-dependencies]
 tempfile = "3.24.0"

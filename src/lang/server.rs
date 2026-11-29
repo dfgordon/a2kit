@@ -185,6 +185,9 @@ pub trait Checkpoint {
             }
         }
     }
+    // TODO: there is a design flaw here where we cannot call use_shared_symbols on the highlighter since the Tokens trait does not
+    // provide anything to do that. Therefore there is a potential race condition where the symbols could be coming from another
+    // document unless the caller takes steps to prevent that.
     fn sem_tok_response<TOK: Tokens>(chkpts: HashMap<String,Arc<&Self>>, tok: &mut TOK, req: lsp_server::Request, resp: &mut lsp_server::Response) {
         if let Ok(params) = serde_json::from_value::<lsp::SemanticTokensParams>(req.params) {
             let uri: lsp::Uri =super::normalize_client_uri(params.text_document.uri);

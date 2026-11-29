@@ -111,7 +111,6 @@ use img::tracks::DiskFormat;
 use fs::DiskFS;
 use std::io::Read;
 use std::fmt::Write;
-use log::{warn,info,debug,error};
 use regex::Regex;
 use hex;
 
@@ -136,23 +135,23 @@ fn try_img(mut img: Box<dyn DiskImage>,maybe_fmt: Option<&DiskFormat>) -> Result
         img.change_format(fmt.clone())?;
     }
     if fs::dos3x::Disk::test_img(&mut img,maybe_fmt) {
-        info!("identified DOS 3.x file system");
+        log::info!("identified DOS 3.x file system");
         return Ok(Some(Box::new(fs::dos3x::Disk::from_img(img)?)));
     }
     if fs::prodos::Disk::test_img(&mut img) {
-        info!("identified ProDOS file system");
+        log::info!("identified ProDOS file system");
         return Ok(Some(Box::new(fs::prodos::Disk::from_img(img)?)));
     }
     if fs::pascal::Disk::test_img(&mut img) {
-        info!("identified Pascal file system");
+        log::info!("identified Pascal file system");
         return Ok(Some(Box::new(fs::pascal::Disk::from_img(img)?)));
     }
     if fs::fat::Disk::test_img(&mut img) {
-        info!("identified FAT file system");
+        log::info!("identified FAT file system");
         return Ok(Some(Box::new(fs::fat::Disk::from_img(img,None)?)));
     }
     if fs::fat::Disk::test_img_dos1x(&mut img) {
-        info!("identified MS-DOS 1.x file system");
+        log::info!("identified MS-DOS 1.x file system");
         return Ok(Some(Box::new(fs::fat::Disk::from_img_dos1x(img)?)));
     }
     // For CP/M we have to try various DPB
@@ -175,7 +174,7 @@ fn try_img(mut img: Box<dyn DiskImage>,maybe_fmt: Option<&DiskFormat>) -> Result
     };
     for dpb in &dpb_list {
         if fs::cpm::Disk::test_img(&mut img,dpb,[3,1,0]) {
-            info!("identified CP/M file system on {}",dpb);
+            log::info!("identified CP/M file system on {}",dpb);
             return Ok(Some(Box::new(fs::cpm::Disk::from_img(img,dpb.clone(),[3,1,0])?)));
         }
     }
@@ -193,10 +192,10 @@ pub fn create_fs_from_bytestream(disk_img_data: &Vec<u8>,maybe_ext: Option<&str>
     if disk_img_data.len() < 100 {
         return Err(Box::new(img::Error::ImageSizeMismatch));
     }
-    debug!("matching image type {}",ext);
+    log::debug!("matching image type {}",ext);
     if img::imd::file_extensions().contains(&ext) || ext=="" {
         if let Ok(img) = img::imd::Imd::from_bytes(disk_img_data) {
-            info!("identified IMD image");
+            log::info!("identified IMD image");
             if let Some(disk) = try_img(Box::new(img),maybe_fmt)? {
                 return Ok(disk);
             }
@@ -204,7 +203,7 @@ pub fn create_fs_from_bytestream(disk_img_data: &Vec<u8>,maybe_ext: Option<&str>
     }
     if img::woz1::file_extensions().contains(&ext) || ext=="" {
         if let Ok(img) = img::woz1::Woz1::from_bytes(disk_img_data) {
-            info!("identified woz1 image");
+            log::info!("identified woz1 image");
             if let Some(disk) = try_img(Box::new(img),maybe_fmt)? {
                 return Ok(disk);
             }
@@ -212,7 +211,7 @@ pub fn create_fs_from_bytestream(disk_img_data: &Vec<u8>,maybe_ext: Option<&str>
     }
     if img::woz2::file_extensions().contains(&ext) || ext=="" {
         if let Ok(img) = img::woz2::Woz2::from_bytes(disk_img_data) {
-            info!("identified woz2 image");
+            log::info!("identified woz2 image");
             if let Some(disk) = try_img(Box::new(img),maybe_fmt)? {
                 return Ok(disk);
             }
@@ -220,7 +219,7 @@ pub fn create_fs_from_bytestream(disk_img_data: &Vec<u8>,maybe_ext: Option<&str>
     }
     if img::dot2mg::file_extensions().contains(&ext) || ext=="" {
         if let Ok(img) = img::dot2mg::Dot2mg::from_bytes(disk_img_data) {
-            info!("identified 2mg image");
+            log::info!("identified 2mg image");
             if let Some(disk) = try_img(Box::new(img),maybe_fmt)? {
                 return Ok(disk);
             }
@@ -228,7 +227,7 @@ pub fn create_fs_from_bytestream(disk_img_data: &Vec<u8>,maybe_ext: Option<&str>
     }
     if img::td0::file_extensions().contains(&ext) || ext=="" {
         if let Ok(img) = img::td0::Td0::from_bytes(disk_img_data) {
-            info!("identified td0 image");
+            log::info!("identified td0 image");
             if let Some(disk) = try_img(Box::new(img),maybe_fmt)? {
                 return Ok(disk);
             }
@@ -236,7 +235,7 @@ pub fn create_fs_from_bytestream(disk_img_data: &Vec<u8>,maybe_ext: Option<&str>
     }
     if img::nib::file_extensions().contains(&ext) || ext=="" {
         if let Ok(img) = img::nib::Nib::from_bytes(disk_img_data) {
-            info!("Possible nib/nb2 image");
+            log::info!("Possible nib/nb2 image");
             if let Some(disk) = try_img(Box::new(img),maybe_fmt)? {
                 return Ok(disk);
             }
@@ -244,7 +243,7 @@ pub fn create_fs_from_bytestream(disk_img_data: &Vec<u8>,maybe_ext: Option<&str>
     }
     if img::dsk_d13::file_extensions().contains(&ext) || ext=="" {
         if let Ok(img) = img::dsk_d13::D13::from_bytes(disk_img_data) {
-            info!("Possible D13 image");
+            log::info!("Possible D13 image");
             if let Some(disk) = try_img(Box::new(img),maybe_fmt)? {
                 return Ok(disk);
             }
@@ -252,7 +251,7 @@ pub fn create_fs_from_bytestream(disk_img_data: &Vec<u8>,maybe_ext: Option<&str>
     }
     if img::dsk_do::file_extensions().contains(&ext) || ext=="" {
         if let Ok(img) = img::dsk_do::DO::from_bytes(disk_img_data) {
-            info!("Possible DO image");
+            log::info!("Possible DO image");
             if let Some(disk) = try_img(Box::new(img),maybe_fmt)? {
                 return Ok(disk);
             }
@@ -260,7 +259,7 @@ pub fn create_fs_from_bytestream(disk_img_data: &Vec<u8>,maybe_ext: Option<&str>
     }
     if img::dsk_po::file_extensions().contains(&ext) || ext=="" {
         if let Ok(img) = img::dsk_po::PO::from_bytes(disk_img_data) {
-            info!("Possible PO image");
+            log::info!("Possible PO image");
             if let Some(disk) = try_img(Box::new(img),maybe_fmt)? {
                 return Ok(disk);
             }
@@ -268,13 +267,13 @@ pub fn create_fs_from_bytestream(disk_img_data: &Vec<u8>,maybe_ext: Option<&str>
     }
     if img::dsk_img::file_extensions().contains(&ext) || ext=="" {
         if let Ok(img) = img::dsk_img::Img::from_bytes(disk_img_data) {
-            info!("Possible IMG image");
+            log::info!("Possible IMG image");
             if let Some(disk) = try_img(Box::new(img),maybe_fmt)? {
                 return Ok(disk);
             }
         }
     }
-    warn!("cannot match any file system");
+    log::warn!("cannot match any file system");
     return Err(Box::new(fs::Error::FileSystemMismatch));
 }
 
@@ -289,46 +288,46 @@ pub fn create_img_from_bytestream(disk_img_data: &Vec<u8>,maybe_ext: Option<&str
     if disk_img_data.len() < 100 {
         return Err(Box::new(img::Error::ImageSizeMismatch));
     }
-    debug!("matching image type {}",ext);
+    log::debug!("matching image type {}",ext);
     if img::imd::file_extensions().contains(&ext) || ext=="" {
         if let Ok(img) = img::imd::Imd::from_bytes(disk_img_data) {
-            info!("identified IMD image");
+            log::info!("identified IMD image");
             return Ok(Box::new(img));
         }
     }
     if img::woz1::file_extensions().contains(&ext) || ext=="" {
         if let Ok(img) = img::woz1::Woz1::from_bytes(disk_img_data) {
-            info!("identified woz1 image");
+            log::info!("identified woz1 image");
             return Ok(Box::new(img));
         }
     }
     if img::woz2::file_extensions().contains(&ext) || ext=="" {
         if let Ok(img) = img::woz2::Woz2::from_bytes(disk_img_data) {
-            info!("identified woz2 image");
+            log::info!("identified woz2 image");
             return Ok(Box::new(img));
         }
     }
     if img::dot2mg::file_extensions().contains(&ext) || ext=="" {
         if let Ok(img) = img::dot2mg::Dot2mg::from_bytes(disk_img_data) {
-            info!("identified 2mg image");
+            log::info!("identified 2mg image");
             return Ok(Box::new(img));
         }
     }
     if img::td0::file_extensions().contains(&ext) || ext=="" {
         if let Ok(img) = img::td0::Td0::from_bytes(disk_img_data) {
-            info!("identified td0 image");
+            log::info!("identified td0 image");
             return Ok(Box::new(img));
         }
     }
     if img::nib::file_extensions().contains(&ext) || ext=="" {
         if let Ok(img) = img::nib::Nib::from_bytes(disk_img_data) {
-            info!("Possible nib/nb2 image");
+            log::info!("Possible nib/nb2 image");
             return Ok(Box::new(img));
         }
     }
     if img::dsk_d13::file_extensions().contains(&ext) || ext=="" {
         if let Ok(img) = img::dsk_d13::D13::from_bytes(disk_img_data) {
-            info!("Possible D13 image");
+            log::info!("Possible D13 image");
             return Ok(Box::new(img));
         }
     }
@@ -336,7 +335,7 @@ pub fn create_img_from_bytestream(disk_img_data: &Vec<u8>,maybe_ext: Option<&str
     // in case the extension hint is missing or vague.
     if img::dsk_do::file_extensions().contains(&ext) || ext=="" {
         if let Ok(img) = img::dsk_do::DO::from_bytes(disk_img_data) {
-            info!("Possible DO image");
+            log::info!("Possible DO image");
             if ext=="do" {
                 return Ok(Box::new(img));
             }
@@ -345,12 +344,12 @@ pub fn create_img_from_bytestream(disk_img_data: &Vec<u8>,maybe_ext: Option<&str
                     return Ok(Box::new(copy));
                 }
             }
-            debug!("reject DO based on FS heuristics")
+            log::debug!("reject DO based on FS heuristics")
         }
     }
     if img::dsk_po::file_extensions().contains(&ext) || ext=="" {
         if let Ok(img) = img::dsk_po::PO::from_bytes(disk_img_data) {
-            info!("Possible PO image");
+            log::info!("Possible PO image");
             if ext=="po" {
                 return Ok(Box::new(img));
             }
@@ -359,16 +358,16 @@ pub fn create_img_from_bytestream(disk_img_data: &Vec<u8>,maybe_ext: Option<&str
                     return Ok(Box::new(copy));
                 }
             }
-            debug!("reject PO based on FS heuristics")
+            log::debug!("reject PO based on FS heuristics")
         }
     }
     if img::dsk_img::file_extensions().contains(&ext) || ext=="" {
         if let Ok(img) = img::dsk_img::Img::from_bytes(disk_img_data) {
-            info!("Possible IMG image");
+            log::info!("Possible IMG image");
             return Ok(Box::new(img));
         }
     }
-    warn!("cannot match any image format");
+    log::warn!("cannot match any image format");
     return Err(Box::new(img::Error::ImageTypeMismatch));
 }
 
@@ -390,7 +389,7 @@ fn buffer_file(path: &str,max: u64) -> Result<Vec<u8>,DYNERR> {
 pub fn create_img_from_stdin() -> Result<Box<dyn DiskImage>,DYNERR> {
     let mut disk_img_data = Vec::new();
     if atty::is(atty::Stream::Stdin) {
-        error!("pipe a disk image or use `-d` option");
+        log::error!("pipe a disk image or use `-d` option");
         return Err(Box::new(commands::CommandError::InvalidCommand));
     }
     std::io::stdin().read_to_end(&mut disk_img_data)?;
@@ -424,7 +423,7 @@ pub fn create_img_from_file_or_stdin(maybe_img_path: Option<&String>) -> Result<
 pub fn create_fs_from_stdin(maybe_fmt: Option<&DiskFormat>) -> Result<Box<dyn DiskFS>,DYNERR> {
     let mut disk_img_data = Vec::new();
     if atty::is(atty::Stream::Stdin) {
-        error!("pipe a disk image or use `-d` option");
+        log::error!("pipe a disk image or use `-d` option");
         return Err(Box::new(commands::CommandError::InvalidCommand));
     }
     std::io::stdin().read_to_end(&mut disk_img_data)?;

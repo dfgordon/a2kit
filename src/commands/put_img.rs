@@ -5,7 +5,6 @@
 
 use clap;
 use std::str::FromStr;
-use log::{info,error};
 use crate::img::tracks::Method;
 use super::{ItemType,CommandError};
 use crate::STDRESULT;
@@ -46,7 +45,7 @@ pub fn put(cmd: &clap::ArgMatches,dat: &[u8]) -> STDRESULT {
                     }
                     // If multi-sector write, demand exact size match
                     if ptr != dat.len() && sec_list.len() > 1 {
-                        error!("{}",RANGED_ACCESS);
+                        log::error!("{}",RANGED_ACCESS);
                         return Err(Box::new(CommandError::InvalidCommand));
                     }
                     // Now write the sectors
@@ -60,7 +59,7 @@ pub fn put(cmd: &clap::ArgMatches,dat: &[u8]) -> STDRESULT {
                     img.set_track_buf(super::request_one_track(&dest_path,img.motor_steps_per_cyl())?,dat)?
                 },
                 ItemType::Track => {
-                    error!("cannot copy nibbles, try using the raw track");
+                    log::error!("cannot copy nibbles, try using the raw track");
                     return Err(Box::new(CommandError::InvalidCommand));
                 }
                 _ => panic!("{}",RCH)
@@ -88,12 +87,12 @@ pub fn put_meta(cmd: &clap::ArgMatches,dat: &[u8]) -> STDRESULT {
                     match curs.parent(&parsed) {
                         Some(parent) => {
                             if !parent.has_key("_raw") {
-                                error!("found _pretty key but no _raw key for {}",parent.to_string());
+                                log::error!("found _pretty key but no _raw key for {}",parent.to_string());
                                 return Err(Box::new(CommandError::KeyNotFound));
                             }
                         },
                         None => {
-                            error!("found _pretty key without a parent");
+                            log::error!("found _pretty key without a parent");
                             return Err(Box::new(CommandError::UnknownFormat));
                         }
                     }
@@ -101,7 +100,7 @@ pub fn put_meta(cmd: &clap::ArgMatches,dat: &[u8]) -> STDRESULT {
                 }
                 if let Some(selection) = maybe_selection {
                     if selection.chars().next()!=Some('/') {
-                        error!("selection string should start with `/`");
+                        log::error!("selection string should start with `/`");
                         return Err(Box::new(CommandError::KeyNotFound));
                     }
                     if selection.ends_with("/") && curs.key_path_string().contains(selection) {
@@ -109,7 +108,7 @@ pub fn put_meta(cmd: &clap::ArgMatches,dat: &[u8]) -> STDRESULT {
                     } else if &curs.key_path_string()==selection {
                         img.put_metadata(&curs.key_path(), leaf)?;
                     } else {
-                        info!("skipping `{}` based on selection string `{}`",curs.key_path_string(),selection);
+                        log::info!("skipping `{}` based on selection string `{}`",curs.key_path_string(),selection);
                     }
                 } else {
                     img.put_metadata(&curs.key_path(), leaf)?;

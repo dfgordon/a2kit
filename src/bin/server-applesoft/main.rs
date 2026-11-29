@@ -90,7 +90,7 @@ fn request_configuration(connection: &lsp_server::Connection) -> Result<(),Box<d
 
 /// parse the response to the configuration request
 fn parse_configuration(resp: lsp_server::Response) -> Result<applesoft::settings::Settings,Box<dyn Error>> {
-    if let Some(result) = resp.result {
+    if let Ok(result) = resp.response_result {
         if let Some(ary) = result.as_array() {
             // This loop always exits in the first iteration, since we only requested 1 item
             for item in ary {

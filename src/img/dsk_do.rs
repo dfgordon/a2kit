@@ -5,7 +5,6 @@
 //! N.b. the ordering cannot be verified until we get up to the file system layer.
 
 use a2kit_macro::DiskStructError;
-use log::{trace,error};
 use crate::img;
 use crate::bios::{skew,Block};
 use crate::bios::blocks::apple;
@@ -65,7 +64,7 @@ impl img::DiskImage for DO {
         Ok(self.data.len())
     }
     fn read_block(&mut self,addr: Block) -> Result<Vec<u8>,DYNERR> {
-        trace!("read {}",addr);
+        log::trace!("read {}",addr);
         match addr {
             Block::D13(_) => Err(Box::new(img::Error::ImageTypeMismatch)),
             Block::DO([t,s]) => {
@@ -87,7 +86,7 @@ impl img::DiskImage for DO {
                 let mut ans: Vec<u8> = Vec::new();
                 let ts_list = addr.get_lsecs(32);
                 for ts in ts_list {
-                    trace!("track {} lsec {}",ts[0],ts[1]);
+                    log::trace!("track {} lsec {}",ts[0],ts[1]);
                     let track = ts[0];
                     let dsec = skew::CPM_LSEC_TO_DOS_LSEC[ts[1]-1];
                     let offset = track*self.sectors as usize*SECTOR_SIZE + dsec*SECTOR_SIZE + skew::CPM_LSEC_TO_DOS_OFFSET[ts[1]-1];
@@ -100,7 +99,7 @@ impl img::DiskImage for DO {
         }
     }
     fn write_block(&mut self, addr: Block, dat: &[u8]) -> STDRESULT {
-        trace!("write {}",addr);
+        log::trace!("write {}",addr);
         match addr {
             Block::D13(_) => Err(Box::new(img::Error::ImageTypeMismatch)),
             Block::DO([t,s]) => {
@@ -125,7 +124,7 @@ impl img::DiskImage for DO {
                 let ts_list = addr.get_lsecs(32);
                 let mut src_offset = 0;
                 for ts in ts_list {
-                    trace!("track {} lsec {}",ts[0],ts[1]);
+                    log::trace!("track {} lsec {}",ts[0],ts[1]);
                     let track = ts[0];
                     let dsec = skew::CPM_LSEC_TO_DOS_LSEC[ts[1]-1];
                     let offset = track*self.sectors as usize*SECTOR_SIZE + dsec*SECTOR_SIZE + skew::CPM_LSEC_TO_DOS_OFFSET[ts[1]-1];
@@ -141,7 +140,7 @@ impl img::DiskImage for DO {
     fn read_sector(&mut self,trk: super::Track,sec: super::Sector) -> Result<Vec<u8>,DYNERR> {
         let [cyl,head,sec] = self.get_rzq(trk,sec)?;
         if cyl>=self.end_track() || head>0 || sec>=self.sectors as usize {
-            error!("exceeded bounds: maxima are cyl {}, head {}, sector {}",self.end_track()-1,0,self.sectors-1);
+            log::error!("exceeded bounds: maxima are cyl {}, head {}, sector {}",self.end_track()-1,0,self.sectors-1);
             return Err(Box::new(img::Error::SectorAccess));
         }
         let offset = (cyl*self.sectors as usize + skew::DOS_PSEC_TO_DOS_LSEC[sec])*SECTOR_SIZE;
@@ -150,7 +149,7 @@ impl img::DiskImage for DO {
     fn write_sector(&mut self,trk: super::Track,sec: super::Sector,dat: &[u8]) -> STDRESULT {
         let [cyl,head,sec] = self.get_rzq(trk,sec)?;
         if cyl>=self.end_track() || head>0 || sec>=self.sectors as usize {
-            error!("exceeded bounds: maxima are cyl {}, head {}, sector {}",self.end_track()-1,0,self.sectors-1);
+            log::error!("exceeded bounds: maxima are cyl {}, head {}, sector {}",self.end_track()-1,0,self.sectors-1);
             return Err(Box::new(img::Error::SectorAccess));
         }
         let offset = (cyl*self.sectors as usize + skew::DOS_PSEC_TO_DOS_LSEC[sec])*SECTOR_SIZE;
@@ -194,11 +193,11 @@ impl img::DiskImage for DO {
         return self.data.clone();
     }
     fn get_track_buf(&mut self,_trk: super::Track) -> Result<Vec<u8>,DYNERR> {
-        error!("DO images have no track bits");
+        log::error!("DO images have no track bits");
         return Err(Box::new(img::Error::ImageTypeMismatch));
     }
     fn set_track_buf(&mut self,_trk: super::Track,_dat: &[u8]) -> STDRESULT {
-        error!("DO images have no track bits");
+        log::error!("DO images have no track bits");
         return Err(Box::new(img::Error::ImageTypeMismatch));
     }
     fn get_track_solution(&mut self,trk: super::Track) -> Result<img::TrackSolution,DYNERR> {        
@@ -222,7 +221,7 @@ impl img::DiskImage for DO {
         }));
     }
     fn get_track_nibbles(&mut self,_trk: super::Track) -> Result<Vec<u8>,DYNERR> {
-        error!("DO images have no track bits");
+        log::error!("DO images have no track bits");
         return Err(Box::new(img::Error::ImageTypeMismatch));        
     }
     fn display_track(&self,_bytes: &[u8]) -> String {

@@ -110,6 +110,22 @@ fn eval_fold_expr(node: &Node,pc: Option<usize>,symbols: &Symbols,ctx: &Context,
     arg
 }
 
+/// Move temporary vector to permanent map of vectors.
+/// If no current document do nothing.
+fn move_temporary_to_map<T>(ctx: &Context, temp: &mut Vec<T>, map: &mut HashMap<String,Vec<T>>) {
+    if let Some(curr) = ctx.curr_source() {
+        let uri = curr.doc.uri.to_string();
+        match map.get_mut(&uri) {
+            Some(v) => v.append(temp),
+            None => {
+                let mut moved = Vec::new();
+                moved.append(temp);
+                map.insert(uri,moved);
+            }
+        }
+    }
+}
+
 pub struct Analyzer {
     parser: super::MerlinParser,
     ctx: Context,
@@ -202,36 +218,6 @@ impl Analyzer {
         log::debug!("SCAN WORKSPACE DOCUMENTS");
         self.scanner.scan()
     }
-    /// Move diagnostics for current document from temporary vector to permanent map of vectors.
-    /// If no current document do nothing.
-    fn move_diagnostics(&mut self) {
-        if let Some(curr) = self.ctx.curr_source() {
-            let uri = curr.doc.uri.to_string();
-            match self.diagnostic_set.get_mut(&uri) {
-                Some(v) => v.append(&mut self.diagnostics),
-                None => {
-                    let mut moved_diag = Vec::new();
-                    moved_diag.append(&mut self.diagnostics);
-                    self.diagnostic_set.insert(uri,moved_diag);
-                }
-            }
-        }
-    }
-    /// Move folding ranges for current document from temporary vector to permanent map of vectors.
-    /// If no current document do nothing.
-    fn move_folds(&mut self) {
-        if let Some(curr) = self.ctx.curr_source() {
-            let uri = curr.doc.uri.to_string();
-            match self.folding_set.get_mut(&uri) {
-                Some(v) => v.append(&mut self.folding),
-                None => {
-                    let mut moved_fold = Vec::new();
-                    moved_fold.append(&mut self.folding);
-                    self.folding_set.insert(uri,moved_fold);
-                }
-            }
-        }
-    }
     /// Carry out actions requested by visitors on the previously processed line.
     /// When finished clear all triggers.
     fn pull_triggers(&mut self) {
@@ -260,8 +246,8 @@ impl Analyzer {
     }
     fn analyze_recursively(&mut self,typ: super::SourceType,doc: Arc<Document>) -> Result<(),DYNERR> {
         // save diagnostics for the previous source scope
-        self.move_diagnostics();
-        self.move_folds();
+        move_temporary_to_map(&self.ctx, &mut self.diagnostics, &mut self.diagnostic_set);
+        move_temporary_to_map(&self.ctx, &mut self.folding, &mut self.folding_set);
         self.diagnostics = Vec::new();
         self.folding = Vec::new();
         self.ctx.enter_source(typ,Arc::clone(&doc));
@@ -281,8 +267,8 @@ impl Analyzer {
             self.ctx.next_row();
         }
         // save diagnostics for this scope
-        self.move_diagnostics();
-        self.move_folds();
+        move_temporary_to_map(&self.ctx, &mut self.diagnostics, &mut self.diagnostic_set);
+        move_temporary_to_map(&self.ctx, &mut self.folding, &mut self.folding_set);
         self.ctx.exit_source();
         Ok(())
     }

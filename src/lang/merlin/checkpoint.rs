@@ -173,6 +173,22 @@ impl Checkpoint for CheckpointManager {
     }
 }
 
+/// Returns the 0-based line index of the first differing line
+/// between old and new text. If one text is a prefix of the other,
+/// returns the length of the shorter one (i.e. the change is at the end).
+fn estimate_change_line(old_text: &str, new_text: &str) -> usize {
+    let old_lines: Vec<&str> = old_text.lines().collect();
+    let new_lines: Vec<&str> = new_text.lines().collect();
+    let min_len = old_lines.len().min(new_lines.len());
+
+    for i in 0..min_len {
+        if old_lines[i] != new_lines[i] {
+            return i;
+        }
+    }
+    min_len
+}
+
 impl CheckpointManager {
     pub fn new() -> Self {
         Self {
@@ -182,10 +198,33 @@ impl CheckpointManager {
             folding_ranges: Vec::new()
         }
     }
-    pub fn update_doc(&mut self,uri: lsp::Uri, txt: String, version: Option<i32>) {
+    /// This updates the checkpointed document and also makes a simple-minded estimate
+    /// of the updated folds in the case where the line count has changed. This seems
+    /// to be necessary with the VS Code client when the user enters or deletes a newline.
+    pub fn update_doc(&mut self, uri: lsp::Uri, txt: String, version: Option<i32>) {
+        let old_text = self.doc.text.clone();
+        let old_line_count = old_text.lines().count();
+
         self.doc.uri = uri;
         self.doc.text = txt;
         self.doc.version = version;
+
+        let new_line_count = self.doc.text.lines().count();
+        let delta = new_line_count as i32 - old_line_count as i32;
+
+        if delta != 0 && !self.folding_ranges.is_empty() {
+            let change_line = estimate_change_line(&old_text, &self.doc.text) as u32;
+
+            for r in &mut self.folding_ranges {
+                // Shift any range that starts at or after the estimated change point
+                if r.start_line >= change_line {
+                    r.start_line = (r.start_line as i32 + delta).max(0) as u32;
+                }
+                if r.end_line >= change_line {
+                    r.end_line = (r.end_line as i32 + delta).max(0) as u32;
+                }
+            }
+        }
     }
     pub fn update_symbols(&mut self,sym: Symbols) {
         self.symbols = Arc::new(sym);

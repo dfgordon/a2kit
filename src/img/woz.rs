@@ -68,7 +68,6 @@
 //! and flux-tracks remain flux-tracks.
 
 use std::fmt::Write;
-use std::u8;
 use super::{Track,SectorHood,DiskKind};
 use super::tracks::{DiskFormat,ZoneFormat};
 

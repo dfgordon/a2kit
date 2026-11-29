@@ -7,7 +7,6 @@
 use crate::img;
 use crate::bios::Block;
 use a2kit_macro::DiskStructError;
-use log::{trace,debug,error};
 use crate::{STDRESULT,DYNERR};
 
 const SECTOR_SIZE: usize = 256;
@@ -54,7 +53,7 @@ impl img::DiskImage for D13 {
         Ok(self.data.len())
     }
     fn read_block(&mut self,addr: Block) -> Result<Vec<u8>,DYNERR> {
-        trace!("read {}",addr);
+        log::trace!("read {}",addr);
         match addr {
             Block::D13([t,s]) => {
                 let offset = t*TRACK_SIZE + s*SECTOR_SIZE;
@@ -64,7 +63,7 @@ impl img::DiskImage for D13 {
         }
     }
     fn write_block(&mut self, addr: Block, dat: &[u8]) -> STDRESULT {
-        trace!("write {}",addr);
+        log::trace!("write {}",addr);
         match addr {
             Block::D13([t,s]) => {
                 let offset = t*TRACK_SIZE + s*SECTOR_SIZE;
@@ -78,7 +77,7 @@ impl img::DiskImage for D13 {
     fn read_sector(&mut self,trk: super::Track,sec: super::Sector) -> Result<Vec<u8>,DYNERR> {
         let [cyl,head,sec] = self.get_rzq(trk,sec)?;
         if cyl>=self.end_track() || head>0 || sec>12 {
-            error!("exceeded bounds: maxima are cyl {}, head {}, sector {}",self.end_track()-1,0,12);
+            log::error!("exceeded bounds: maxima are cyl {}, head {}, sector {}",self.end_track()-1,0,12);
             return Err(Box::new(img::Error::SectorAccess));
         }
         let offset = cyl*TRACK_SIZE + sec*SECTOR_SIZE;
@@ -87,7 +86,7 @@ impl img::DiskImage for D13 {
     fn write_sector(&mut self,trk: super::Track,sec: super::Sector,dat: &[u8]) -> STDRESULT {
         let [cyl,head,sec] = self.get_rzq(trk,sec)?;
         if cyl>=self.end_track() || head>0 || sec>12 {
-            error!("exceeded bounds: maxima are cyl {}, head {}, sector {}",self.end_track()-1,0,12);
+            log::error!("exceeded bounds: maxima are cyl {}, head {}, sector {}",self.end_track()-1,0,12);
             return Err(Box::new(img::Error::SectorAccess));
         }
         let offset = cyl*TRACK_SIZE + sec*SECTOR_SIZE;
@@ -115,17 +114,17 @@ impl img::DiskImage for D13 {
         img::names::A2_DOS32_KIND
     }
     fn change_kind(&mut self,kind: img::DiskKind) {
-        debug!("ignoring change of D13 to {}",kind);
+        log::debug!("ignoring change of D13 to {}",kind);
     }
     fn to_bytes(&mut self) -> Vec<u8> {
         return self.data.clone();
     }
     fn get_track_buf(&mut self,_trk: super::Track) -> Result<Vec<u8>,DYNERR> {
-        error!("D13 images have no track bits");
+        log::error!("D13 images have no track bits");
         return Err(Box::new(img::Error::ImageTypeMismatch));
     }
     fn set_track_buf(&mut self,_trk: super::Track,_dat: &[u8]) -> STDRESULT {
-        error!("D13 images have no track bits");
+        log::error!("D13 images have no track bits");
         return Err(Box::new(img::Error::ImageTypeMismatch));
     }
     fn get_track_solution(&mut self,trk: super::Track) -> Result<img::TrackSolution,DYNERR> {        
@@ -149,7 +148,7 @@ impl img::DiskImage for D13 {
         }));
     }
     fn get_track_nibbles(&mut self,_trk: super::Track) -> Result<Vec<u8>,DYNERR> {
-        error!("D13 images have no track bits");
+        log::error!("D13 images have no track bits");
         return Err(Box::new(img::Error::ImageTypeMismatch));        
     }
     fn display_track(&self,_bytes: &[u8]) -> String {

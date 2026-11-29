@@ -9,7 +9,6 @@ use crate::lang::Navigate;
 use super::settings;
 use super::token_maps;
 use crate::{STDRESULT,DYNERR};
-use log::error;
 
 /// Handles tokenization of Applesoft BASIC
 pub struct Tokenizer
@@ -163,7 +162,7 @@ impl Tokenizer
 		while addr < 65533 && addr+1<img.len() && (img[addr]!=0 || img[addr+1]!=0) && line_count < self.config.detokenizer.max_lines {
 			addr += 2; //skip link address
 			if addr+1 >= img.len() {
-				error!("program ended before end of program marker");
+				log::error!("program ended before end of program marker");
 				return Err(Box::new(lang::Error::Detokenization));
 			}
 			let line_num: u16 = img[addr] as u16 + img[addr+1] as u16*256;
@@ -198,7 +197,7 @@ impl Tokenizer
 						code += &(String::from(" ") + &tok.to_uppercase() + " ");
 						addr += 1;
 					} else {
-						error!("unrecognized Applesoft token encountered");
+						log::error!("unrecognized Applesoft token encountered");
 						return Err(Box::new(lang::Error::Detokenization));
 					}
 				} else {
@@ -215,12 +214,12 @@ impl Tokenizer
 	/// Given a full RAM image, find the Applesoft program and detokenize it
 	pub fn detokenize_from_ram(&self,img: &[u8]) -> Result<String,DYNERR> {
 		if img.len() < 0xc000 {
-			error!("RAM image too small {}",img.len());
+			log::error!("RAM image too small {}",img.len());
 			return Err(Box::new(lang::Error::Detokenization));
 		}
 		let addr = img[103] as usize + img[104] as usize * 256;
 		if addr >= img.len() {
-			error!("program falls outside RAM image");
+			log::error!("program falls outside RAM image");
 			return Err(Box::new(lang::Error::Detokenization));
 		}
 		self.detokenize(&img[addr..])

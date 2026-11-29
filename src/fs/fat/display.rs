@@ -2,7 +2,6 @@
 //! 
 //! This module is concerned with displaying the directory.
 
-use log::{debug,error};
 use colored::Colorize;
 use super::directory;
 use super::types::Error;
@@ -11,7 +10,7 @@ use crate::{DYNERR,STDRESULT};
 /// Extend a filename string by padding with
 /// spaces or expanding asterisk wildcard.
 fn extend_fragment(short: &str,len: usize) -> Result<String,DYNERR> {
-    debug!("extending {}",short);
+    log::debug!("extending {}",short);
     let mut ans = String::new();
     let mut curs: usize = 0;
     if short.len() > 0 {
@@ -19,7 +18,7 @@ fn extend_fragment(short: &str,len: usize) -> Result<String,DYNERR> {
             match &short[curs..curs+1] {
                 "*" => {
                     if curs+1!=short.len() {
-                        error!("wildcard in illegal position");
+                        log::error!("wildcard in illegal position");
                         return Err(Box::new(Error::Syntax));
                     }
                     for _i in curs..len {

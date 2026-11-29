@@ -16,7 +16,6 @@ use std::collections::HashMap;
 use a2kit_macro::DiskStruct;
 use std::str::FromStr;
 use std::fmt::Write;
-use log::{trace,debug,error};
 use types::*;
 use directory::*;
 use super::{Block,Attributes};
@@ -135,7 +134,7 @@ impl Disk {
         if let Ok(boot) = img.read_sector(Track::Num(0),Sector::Num(1)) {
             return bpb::BootSector::verify(&boot);
         }
-        debug!("boot sector was not readable");
+        log::debug!("boot sector was not readable");
         return false;
     }
     /// Test an image for DOS 1.x (no signature, no BPB)
@@ -151,17 +150,17 @@ impl Disk {
         // first look at boot sector, but only for logging
         match img.read_sector(Track::Num(0),Sector::Num(1)) { Ok(boot) => {
             if boot[0]!=0xeb {
-                debug!("JMP mismatch {}",boot[0]);
+                log::debug!("JMP mismatch {}",boot[0]);
             }
             let boot_str = String::from_utf8_lossy(&boot);
             let s1 = "Microsoft";
             let s2 = "com";
             let s3 = "dos";
             if !boot_str.contains(s1) && !boot_str.contains(s2) && !boot_str.contains(s3) {
-                debug!("no string matches");
+                log::debug!("no string matches");
             }
         } _ => {
-            debug!("boot sector was not readable");
+            log::debug!("boot sector was not readable");
             ans = false;
         }}
         // buffer a temporary boot sector for this disk kind.
@@ -170,18 +169,18 @@ impl Disk {
             let mut buf = Vec::new();
             let sec1 = boot.res_secs() as u64;
             for isec in sec1..sec1+boot.fat_secs() {
-                debug!("load FAT at sec {}",isec);
+                log::debug!("load FAT at sec {}",isec);
                 let mut sec_buf = match img.read_sector(Track::Num(0), Sector::Num(1 + isec as usize)) {
                     Ok(b) => b,
                     Err(_) => {
-                        debug!("could not read FAT");
+                        log::debug!("could not read FAT");
                         return false;
                     }
                 };
                 buf.append(&mut sec_buf);
             }
             if buf[0]!=boot.media_byte() {
-                debug!("wrong media type {} != {}",buf[0],boot.media_byte());
+                log::debug!("wrong media type {} != {}",buf[0],boot.media_byte());
                 ans = false;
             }
             let beg = fat::FIRST_DATA_CLUSTER as usize;
@@ -191,15 +190,15 @@ impl Disk {
                     continue;
                 }
                 let val = fat::get_cluster(n, 12, &buf) as usize;
-                trace!("cluster link {} -> {}",n,val);
+                log::trace!("cluster link {} -> {}",n,val);
                 if val < beg || val >= end {
-                    debug!("wrong cluster link {} -> {}",n,val);
+                    log::debug!("wrong cluster link {} -> {}",n,val);
                     ans = false;
                     break;
                 }
             }
         } _ => {
-            debug!("could not guess FAT parameters");
+            log::debug!("could not guess FAT parameters");
             ans = false;
         }}
         ans
@@ -229,7 +228,7 @@ impl Disk {
     /// The backup FAT(s) will be written when the buffer is written back.
     fn open_fat_buffer(&mut self) -> STDRESULT {
         if self.maybe_fat==None {
-            trace!("buffering first FAT");
+            log::trace!("buffering first FAT");
             let num_fats = self.boot_sector.num_fats() as usize;
             let fat_secs = self.boot_sector.fat_secs();
             let mut sec1 = self.boot_sector.res_secs() as u64;
@@ -241,7 +240,7 @@ impl Disk {
             }
             for fat in 1..num_fats {
                 sec1 += fat_secs;
-                trace!("verify and repair against backup FAT {}",fat);
+                log::trace!("verify and repair against backup FAT {}",fat);
                 let mut bak = Vec::new();
                 for isec in sec1..sec1+fat_secs {
                     let [cyl,head,sec] = self.get_chs(&Ptr::LogicalSector(isec as usize))?;
@@ -369,7 +368,7 @@ impl Disk {
     /// and must at least contain a valid BPB foundation.  If there is a BPB tail it is overwritten.
     pub fn format(&mut self, vol_name: &str, time: Option<chrono::NaiveDateTime>) -> STDRESULT {
         if !pack::is_label_valid(vol_name) && vol_name.len()>0 {
-            error!("FAT volume name invalid");
+            log::error!("FAT volume name invalid");
             return Err(Box::new(Error::Syntax));
         }
         let block_size = self.boot_sector.block_size() as usize;
@@ -377,8 +376,8 @@ impl Disk {
         let media = self.boot_sector.media_byte() as u32;
         // Start with 0 in reserved/FAT/root, f6 in data region
         // n.b. blocks can only access the data region.
-        trace!("fill sectors with 0x00 and 0xf6");
-        trace!("disk has {} tracks {} sectors",self.img.track_count(),self.boot_sector.secs_per_track());
+        log::trace!("fill sectors with 0x00 and 0xf6");
+        log::trace!("disk has {} tracks {} sectors",self.img.track_count(),self.boot_sector.secs_per_track());
         let zeroes: Vec<u8> = vec![0;sec_size];
         let f6: Vec<u8> = vec![0xf6;sec_size];
         for lsec in 0..self.boot_sector.tot_sec() as usize {
@@ -403,11 +402,11 @@ impl Disk {
         self.boot_sector.create_tail(0x00, id, boot_label);
         // write the boot sector (perhaps rewriting).
         // may be written again if FAT32.
-        trace!("write boot sector");
+        log::trace!("write boot sector");
         self.img.write_sector(Track::Num(0),Sector::Num(1),&self.boot_sector.to_bytes())?;
 
         // FAT entry one is the media type
-        trace!("setup the first FAT");
+        log::trace!("setup the first FAT");
         let (typ,buf) = self.get_fat_buffer()?;
         fat::set_cluster(0, media + 0xf00, typ, buf);
         // FAT entry two is EOC
@@ -417,7 +416,7 @@ impl Disk {
         // For FAT32 we expect the first root directory cluster to be in the BPB already.
         match typ {
             32 => {
-                trace!("create FAT32 root directory");
+                log::trace!("create FAT32 root directory");
                 let root_cluster = self.boot_sector.root_dir_cluster1() as usize;
                 let mut dir = Directory::new();
                 dir.expand(block_size/directory::DIR_ENTRY_SIZE);
@@ -434,7 +433,7 @@ impl Disk {
                 }
             },
             _ => {
-                trace!("create FAT{} root directory",typ);
+                log::trace!("create FAT{} root directory",typ);
                 // unless there is a label, there is actually nothing to do
                 if vol_name.len()>0 {
                     let mut dir = Directory::new();
@@ -450,7 +449,7 @@ impl Disk {
                 }
             }
         }
-        trace!("write FAT buffer to all FAT sectors");
+        log::trace!("write FAT buffer to all FAT sectors");
         self.writeback_fat_buffer()
     }
     /// given any cluster, return the next cluster, or None if this is the last one.
@@ -461,12 +460,12 @@ impl Disk {
             _ => panic!("wrong pointer type")
         };
         if !self.clus_in_rng(n) {
-            error!("cluster {} out of range",n);
+            log::error!("cluster {} out of range",n);
             return Err(Box::new(Error::BadFAT));
         }
         let (typ,fat_buf) = self.get_fat_buffer()?;
         if fat::is_damaged(n, typ, fat_buf) {
-            error!("damaged cluster in chain");
+            log::error!("damaged cluster in chain");
             return Err(Box::new(Error::BadFAT))
         }
         match fat::is_last(n,typ,fat_buf) {
@@ -577,14 +576,14 @@ impl Disk {
        let root = match self.typ {
             32 => {
                 let cluster = Ptr::Cluster(self.boot_sector.root_dir_cluster1() as usize);
-                debug!("get FAT32 root at cluster {}",cluster.unwrap());
+                log::debug!("get FAT32 root at cluster {}",cluster.unwrap());
                 let buf = self.get_cluster_chain_data(&cluster)?;
                 Directory::from_bytes(&buf)?
             },
             _ => {
                 let mut buf = Vec::new();
                 let sec_rng = self.boot_sector.root_dir_sec_rng();
-                debug!("get FAT{} root at logical sector {}",self.typ,sec_rng[0]);
+                log::debug!("get FAT{} root at logical sector {}",self.typ,sec_rng[0]);
                 for lsec in (sec_rng[0] as usize)..(sec_rng[1] as usize) {
                     let [cyl,head,sec] = self.get_chs(&Ptr::LogicalSector(lsec))?;
                     buf.append(&mut self.img.read_sector(Track::CH((cyl,head)), Sector::Num(sec))?);
@@ -703,7 +702,7 @@ impl Disk {
             normalized.insert(0,'/');
         }
         if normalized.len()>63 {
-            error!("MS-DOS path too long {}",normalized.len());
+            log::error!("MS-DOS path too long {}",normalized.len());
             return Err(Box::new(Error::Syntax));
         }
         let path_nodes: Vec<String> = normalized.split("/").map(|s| s.to_string().to_uppercase()).collect();
@@ -711,7 +710,7 @@ impl Disk {
         // check empty nodes
         for i in 1..path_nodes.len() {
             if path_nodes[i].len()==0 && i!=path_nodes.len()-1 {
-                error!("empty path node not allowed");
+                log::error!("empty path node not allowed");
                 return Err(Box::new(Error::Syntax));
             }
         }
@@ -721,7 +720,7 @@ impl Disk {
     fn split_path(&mut self,path: &str) -> Result<[String;2],DYNERR> {
         let mut path_nodes = self.normalize_path(path)?;
         if path_nodes.len()==0 {
-            error!("cannot resolve path {}",path);
+            log::error!("cannot resolve path {}",path);
             return Err(Box::new(Error::FileNotFound));
         }
         // if last node is empty, remove it (means we have a directory)
@@ -745,19 +744,19 @@ impl Disk {
             _ => panic!("unexpected FAT type")
         });
         let path_nodes = self.normalize_path(path)?;
-        debug!("search path {:?}",path_nodes);
+        log::debug!("search path {:?}",path_nodes);
         // path_nodes = [dir,dir,...,dir|file|empty]
         let n = path_nodes.len();
         // if this is the root directory, return special FileInfo
         if n==1 && path_nodes[0]=="" {
-            debug!("goto root directory");
+            log::debug!("goto root directory");
             return Ok((parent_info,root_info));
         }
         // walk the tree
         let mut files = root.build_files(self.typ)?;
         parent_info = Some(root_info);
         for level in 0..n {
-            debug!("searching level {}: {}",level,parent_info.clone().unwrap().name);
+            log::debug!("searching level {}: {}",level,parent_info.clone().unwrap().name);
             let subdir = path_nodes[level].clone();
             let terminus = level+1 == n;
             let null_terminus = level+2 == n && path_nodes[n-1] == "";
@@ -793,7 +792,7 @@ impl Disk {
     /// If the new name does exist, return an error.
     fn ok_to_rename(&mut self,old_path: &str,new_name: &str) -> Result<EntryLocation,DYNERR> {
         if !pack::is_name_valid(new_name) {
-            error!("invalid MS-DOS name {}",new_name);
+            log::error!("invalid MS-DOS name {}",new_name);
             return Err(Box::new(Error::Syntax));
         }
         if let Ok((maybe_parent,file_info)) = self.goto_path(old_path) {
@@ -805,7 +804,7 @@ impl Disk {
                     None => Ok(EntryLocation { cluster1: parent.cluster1, entry: Ptr::Entry(file_info.idx), dir: search_dir })
                 };
             } else {
-                error!("cannot rename root");
+                log::error!("cannot rename root");
                 return Err(Box::new(Error::General));
             }
         }
@@ -816,10 +815,10 @@ impl Disk {
     fn prepare_to_write(&mut self,path: &str) -> Result<(String,EntryLocation),DYNERR> {
         let [parent_path,new_name] = self.split_path(path)?;
         if !pack::is_name_valid(&new_name) {
-            error!("invalid MS-DOS name {}",&new_name);
+            log::error!("invalid MS-DOS name {}",&new_name);
             return Err(Box::new(Error::Syntax));
         }
-        debug!("write {} to {}",new_name,parent_path);
+        log::debug!("write {} to {}",new_name,parent_path);
         if let Ok((_maybe_grandparent,parent)) = self.goto_path(&parent_path) {
             let mut search_dir = self.get_directory(&parent.cluster1)?;
             let files = search_dir.build_files(self.typ)?;
@@ -854,7 +853,7 @@ impl Disk {
                     panic!("unexpectedly ran out of disk space");
                 }}
             } else {
-                error!("FAT file image had a hole which is not allowed");
+                log::error!("FAT file image had a hole which is not allowed");
                 return Err(Box::new(Error::WriteFault));
             }
         }
@@ -910,7 +909,7 @@ impl Disk {
                 }
                 if finfo.directory && finfo.name!="." && finfo.name!=".." {
                     if let Some(ptr) = finfo.cluster1 {
-                        trace!("descend into directory {}",key);
+                        log::trace!("descend into directory {}",key);
                         let subdir = self.get_directory(&Some(ptr))?;
                         self.curr_path.push(key + "/");
                         files.append(&mut self.glob_node(pattern,&subdir,case_sensitive)?);
@@ -941,7 +940,7 @@ impl Disk {
                 files[&key] = json::JsonValue::new_object();
                 if finfo.directory && finfo.name!="." && finfo.name!=".." {
                     if let Some(ptr) = finfo.cluster1 {
-                        trace!("descend into directory {}",key);
+                        log::trace!("descend into directory {}",key);
                         let subdir = self.get_directory(&Some(ptr))?;
                         files[&key]["files"] = self.tree_node(&subdir,include_meta)?;
                     }
@@ -1129,20 +1128,20 @@ impl super::DiskFS for Disk {
     fn delete(&mut self,path: &str) -> STDRESULT {
         let (maybe_parent,finfo) = self.goto_path(path)?;
         if finfo.wildcard.len()>0 {
-            error!("wildcards are not allowed here");
+            log::error!("wildcards are not allowed here");
             return Err(Box::new(Error::Syntax));
         }
         // files and directories can be delete the same way, except for a directory we
         // need some additional checks first:
         if finfo.directory {
             if self.is_root(&finfo.cluster1) {
-                error!("cannot delete root directory");
+                log::error!("cannot delete root directory");
                 return Err(Box::new(Error::WriteProtect));
             }
             let dir = self.get_directory(&finfo.cluster1)?;
             let files = dir.build_files(self.typ)?;
             if files.len() > 2 {
-                error!("cannot delete directory with {} files",files.len()-2);
+                log::error!("cannot delete directory with {} files",files.len()-2);
                 return Err(Box::new(Error::DirectoryNotEmpty));
             }
         }
@@ -1157,7 +1156,7 @@ impl super::DiskFS for Disk {
                     entry: entry_ptr,
                     dir
                 }, &entry)?;
-                debug!("erased entry {:?}",entry.to_bytes());
+                log::debug!("erased entry {:?}",entry.to_bytes());
                 if let Some(cluster1) = finfo.cluster1 {
                     self.deallocate_cluster_chain_data(&cluster1)?;
                 }
@@ -1179,7 +1178,7 @@ impl super::DiskFS for Disk {
                 self.modify(&mut loc,attrib,None)
             },
             None => {
-                error!("cannot lock root");
+                log::error!("cannot lock root");
                 Err(Box::new(Error::General))
             }
         }
@@ -1198,7 +1197,7 @@ impl super::DiskFS for Disk {
                 self.modify(&mut loc,Attributes::new(),Some(name))
             },
             None => {
-                error!("cannot rename root");
+                log::error!("cannot rename root");
                 Err(Box::new(Error::General))
             }
         }
@@ -1206,7 +1205,7 @@ impl super::DiskFS for Disk {
     fn retype(&mut self,path: &str,new_type: &str,_sub_type: &str) -> STDRESULT {
         let (maybe_parent,finfo) = self.goto_path(path)?;
         if finfo.directory {
-            error!("cannot retype directory");
+            log::error!("cannot retype directory");
             return Err(Box::new(Error::General));
         }
         match maybe_parent {
@@ -1223,13 +1222,13 @@ impl super::DiskFS for Disk {
                     "hid" => self.modify(&mut loc,Attributes::new().hidden(true),None),
                     "vis" => self.modify(&mut loc,Attributes::new().hidden(false),None),
                     _ => {
-                        error!("valid types are sys, reg, hid, vis");
+                        log::error!("valid types are sys, reg, hid, vis");
                         Err(Box::new(Error::General))
                     }
                 }
             },
             None => {
-                error!("cannot retype root");
+                log::error!("cannot retype root");
                 Err(Box::new(Error::General))
             }
         }
@@ -1269,16 +1268,16 @@ impl super::DiskFS for Disk {
             fimg.full_path = path.to_string();
             return Ok(fimg);
         }
-        error!("cannot read root as a file");
+        log::error!("cannot read root as a file");
         Err(Box::new(Error::ReadFault))
     }
     fn put(&mut self,fimg: &super::FileImage) -> Result<usize,DYNERR> {
         if fimg.file_system!=FS_NAME {
-            error!("cannot write {} file image to FAT",fimg.file_system);
+            log::error!("cannot write {} file image to FAT",fimg.file_system);
             return Err(Box::new(Error::WriteFault));
         }
         if fimg.chunk_len!=self.boot_sector.block_size() as usize {
-            error!("chunk length {} is incompatible with this file image",fimg.chunk_len);
+            log::error!("chunk length {} is incompatible with this file image",fimg.chunk_len);
             return Err(Box::new(Error::IncorrectDOS));
         }
         match self.prepare_to_write(&fimg.full_path) {
@@ -1286,7 +1285,7 @@ impl super::DiskFS for Disk {
                 // create the entry
                 let mut entry = Entry::create(&name,None);
                 entry.fimg_to_metadata(fimg,true)?;
-                debug!("create entry {:?}",entry.to_bytes());
+                log::debug!("create entry {:?}",entry.to_bytes());
                 loc.dir.set_entry(&loc.entry, &entry);
                 // write blocks
                 match self.write_file(&mut loc,fimg) {

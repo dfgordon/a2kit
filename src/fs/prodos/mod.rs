@@ -14,7 +14,6 @@ use a2kit_macro::DiskStruct;
 use std::str::FromStr;
 use std::fmt::Write;
 use colored::*;
-use log::{trace,debug,error};
 use types::*;
 use pack::*;
 use directory::*;
@@ -122,30 +121,30 @@ impl Disk {
             let (nibs,name) = vol_key.header.fname();
             let total_blocks = u16::from_le_bytes([buf[0x29],buf[0x2A]]);
             if total_blocks<280 {
-                debug!("peculiar block count {}",total_blocks);
+                log::debug!("peculiar block count {}",total_blocks);
                 return false;
             }
             if buf[0x23]!=0x27 || (buf[0x24]!=0x0D && buf[0x24]!=0x0C) {
-                debug!("unexpected header bytes {}, {}",buf[0x23],buf[0x24]);
+                log::debug!("unexpected header bytes {}, {}",buf[0x23],buf[0x24]);
                 return false;
             }
             if vol_key.prev()!=0 || vol_key.next()!=3 || (nibs >> 4)!=15 {
-                debug!("unexpected volume name length or links");
+                log::debug!("unexpected volume name length or links");
                 return false;
             }
             if !first_char_patt.contains(name[0] as char) {
-                debug!("volume name unexpected character");
+                log::debug!("volume name unexpected character");
                 return false;
             }
             for i in 1..(nibs & 0x0F) {
                 if !char_patt.contains(name[i as usize] as char) {
-                    debug!("volume name unexpected character");
+                    log::debug!("volume name unexpected character");
                     return false;
                 }
             }
             return true;
         } Err(e) => {
-            debug!("ProDOS volume directory was not readable: {}",e);
+            log::debug!("ProDOS volume directory was not readable: {}",e);
             return false;
         }}
     }
@@ -279,7 +278,7 @@ impl Disk {
     /// Format a disk with the ProDOS file system
     pub fn format(&mut self, vol_name: &str, floppy: bool, time: Option<chrono::NaiveDateTime>) -> STDRESULT {
         // make sure we start with all 0
-        trace!("formatting: zero all");
+        log::trace!("formatting: zero all");
         for iblock in 0..self.total_blocks {
             self.zap_block(&[0;512],iblock,0)?;
         }
@@ -291,24 +290,24 @@ impl Disk {
         let first = u16::from_le_bytes(volume_dir.header.bitmap_ptr) as usize;
 
         // zap in the volume key block
-        trace!("formatting: volume key");
+        log::trace!("formatting: volume key");
         self.zap_block(&volume_dir.to_bytes(),VOL_KEY_BLOCK as usize,0)?;
 
         // mark all blocks as free
-        trace!("formatting: free all");
+        log::trace!("formatting: free all");
         for b in 0..self.total_blocks {
             self.deallocate_block(b)?;
         }
 
         // mark volume key and bitmap blocks as used
-        trace!("formatting: allocate key and bitmap");
+        log::trace!("formatting: allocate key and bitmap");
         self.allocate_block(VOL_KEY_BLOCK as usize)?;
         for b in first..first + bitmap_blocks {
             self.allocate_block(b)?;
         }
         
         // boot loader blocks
-        trace!("formatting: boot loader");
+        log::trace!("formatting: boot loader");
         if floppy {
             self.write_block(&boot::FLOPPY_BLOCK0,0,0)?;
         }
@@ -318,7 +317,7 @@ impl Disk {
         self.write_block(&vec![0;512],1,0)?;
 
         // next 3 volume directory blocks
-        trace!("formatting: volume directory");
+        log::trace!("formatting: volume directory");
         for b in 3..6 {
             let mut this = EntryBlock::new();
             if b==5 {
@@ -359,7 +358,7 @@ impl Disk {
             }
             curr = test_dir.prev();
         }
-        error!("directory block count not plausible, aborting");
+        log::error!("directory block count not plausible, aborting");
         Err(Box::new(Error::EndOfData))
     }
     /// Given an entry location get the entry from disk
@@ -406,7 +405,7 @@ impl Disk {
             }
             curr = dir.next();
         }
-        error!("directory block count not plausible, aborting");
+        log::error!("directory block count not plausible, aborting");
         Err(Box::new(Error::EndOfData))
     }
     /// Get the next available entry location.
@@ -435,13 +434,13 @@ impl Disk {
                 }}
             }
         }
-        error!("directory block count not plausible, aborting");
+        log::error!("directory block count not plausible, aborting");
         Err(Box::new(Error::EndOfData))
     }
     // Find specific entry in directory with the given key block
     fn search_entries(&mut self,stype: &Vec<StorageType>,name: &String,key_block: u16) -> Result<Option<EntryLocation>,DYNERR> {
         if !is_name_valid(&name) {
-            error!("invalid ProDOS name {}",&name);
+            log::error!("invalid ProDOS name {}",&name);
             return Err(Box::new(Error::Syntax));
         }
         let mut curr = key_block;
@@ -459,7 +458,7 @@ impl Disk {
                 return Ok(None);
             }
         }
-        error!("directory block count not plausible, aborting");
+        log::error!("directory block count not plausible, aborting");
         Err(Box::new(Error::EndOfData))
     }
     /// Put path as [volume,subdir,subdir,...,last] where last could be an empty string,
@@ -487,7 +486,7 @@ impl Disk {
             }
         }
         if rel_path_len>64 {
-            error!("ProDOS path too long, prefix {}, relative {}",prefix_len,rel_path_len);
+            log::error!("ProDOS path too long, prefix {}, relative {}",prefix_len,rel_path_len);
             return Err(Box::new(Error::Range));
         }
         return Ok(path_nodes);
@@ -668,7 +667,7 @@ impl Disk {
     /// Verify that the new name does not already exist
     fn ok_to_rename(&mut self,path: &str,new_name: &str) -> STDRESULT {
         if !is_name_valid(new_name) {
-            error!("invalid ProDOS name {}",new_name);
+            log::error!("invalid ProDOS name {}",new_name);
             return Err(Box::new(Error::Syntax));
         }
         let types = vec![StorageType::Seedling,StorageType::Sapling,StorageType::Tree,StorageType::SubDirEntry];
@@ -687,7 +686,7 @@ impl Disk {
         let vhdr = self.get_vol_header()?;
         let [parent_path,name] = self.split_path(&vhdr.name(),path)?;
         if !is_name_valid(&name) {
-            error!("invalid ProDOS name {}",&name);
+            log::error!("invalid ProDOS name {}",&name);
             return Err(Box::new(Error::Syntax));
         }
         // find the parent key block, entry location, and new data block (or new key block if directory)
@@ -724,7 +723,7 @@ impl Disk {
                 ent.set_eof(eof);
                 return Ok(data_block);
             } _ => {
-                error!("block not available, but it should have been");
+                log::error!("block not available, but it should have been");
                 return Err(Box::new(Error::DiskFull));
             }}
         } else {
@@ -740,7 +739,7 @@ impl Disk {
     /// This writes blocks more often than necessary, would be inadequate for an actual disk.
     fn write_file(&mut self,loc: EntryLocation,fimg: &super::FileImage) -> Result<usize,DYNERR> {
         if fimg.chunks.len()==0 {
-            error!("empty data is not allowed for ProDOS file images");
+            log::error!("empty data is not allowed for ProDOS file images");
             return Err(Box::new(Error::EndOfData));
         }
         let mut storage = StorageType::Seedling;
@@ -925,7 +924,7 @@ impl Disk {
                         files.push(full_path);
                     }
                     if entry.storage_type()==StorageType::SubDirEntry {
-                        trace!("descend into directory {}",key);
+                        log::trace!("descend into directory {}",key);
                         self.curr_path.push(key + "/");
                         files.append(&mut self.glob_node(pattern,entry.get_ptr(),case_sensitive)?);
                     }
@@ -948,7 +947,7 @@ impl Disk {
                     let key = entry.name();
                     files[&key] = json::JsonValue::new_object();
                     if entry.storage_type()==StorageType::SubDirEntry {
-                        trace!("descend into directory {}",key);
+                        log::trace!("descend into directory {}",key);
                         files[&key]["files"] = self.tree_node(entry.get_ptr(),include_meta)?;
                     }
                     if include_meta {
@@ -1112,7 +1111,7 @@ impl super::DiskFS for Disk {
                         return Ok(());
                     }
                 }
-                error!("directory block count not plausible, aborting");
+                log::error!("directory block count not plausible, aborting");
                 return Err(Box::new(Error::EndOfData));
             } _ => {
                 return Err(Box::new(Error::WriteProtected));
@@ -1169,11 +1168,11 @@ impl super::DiskFS for Disk {
     }
     fn put(&mut self,fimg: &super::FileImage) -> Result<usize,DYNERR> {
         if fimg.file_system!=FS_NAME {
-            error!("cannot write {} file image to prodos",fimg.file_system);
+            log::error!("cannot write {} file image to prodos",fimg.file_system);
             return Err(Box::new(Error::IOError));
         }
         if fimg.chunk_len!=512 {
-            error!("chunk length {} is incompatible with ProDOS",fimg.chunk_len);
+            log::error!("chunk length {} is incompatible with ProDOS",fimg.chunk_len);
             return Err(Box::new(Error::Range));
         }
         match self.prepare_to_write(&fimg.full_path) {

@@ -5,7 +5,6 @@
 
 use std::collections::BTreeMap;
 use chrono::{NaiveDate,NaiveTime};
-use log::{debug,warn,trace};
 use super::types::*;
 use crate::fs::{FileImage,Attributes};
 use crate::{STDRESULT,DYNERR};
@@ -361,7 +360,7 @@ impl DiskStruct for Directory {
         self.entries = Vec::new();
         let num_entries = bytes.len()/DIR_ENTRY_SIZE;
         if bytes.len()%DIR_ENTRY_SIZE!=0 {
-            warn!("directory buffer wrong size");
+            log::warn!("directory buffer wrong size");
         }
         for i in 0..num_entries {
             let entry_buf = match bytes[i*DIR_ENTRY_SIZE..(i+1)*DIR_ENTRY_SIZE].try_into() {
@@ -397,7 +396,7 @@ impl Directory {
             Ptr::Entry(i) => (*i,self.entries[*i][0],self.entries[*i][11]),
             _ => panic!("wrong pointer type")
         };
-        trace!("entry {} has name[0] {} and attr {}",idx,nm0,attr);
+        log::trace!("entry {} has name[0] {} and attr {}",idx,nm0,attr);
         match (nm0,attr) {
             (0xe5,_) => EntryType::Free,
             (0x00,_) => EntryType::FreeAndNoMore,
@@ -441,9 +440,9 @@ impl Directory {
         let entry = self.get_entry(&Ptr::Entry(entry_idx));    
         let (name,typ) = super::pack::file_name_to_split_string(entry.name, entry.ext);
         let key = [name.clone(),".".to_string(),typ.clone()].concat();
-        trace!("entry in use: {}",key);
+        log::trace!("entry in use: {}",key);
         if ans.contains_key(&key) {
-            debug!("duplicate file {} in directory",key);
+            log::debug!("duplicate file {} in directory",key);
             return Err(Box::new(Error::DuplicateFile));
         }
         let mut cluster1 = u16::from_le_bytes(entry.cluster1_low) as usize;
@@ -487,7 +486,7 @@ impl Directory {
                 break;
             }
             if bad_names > 2 {
-                debug!("after {} bad file names rejecting disk",bad_names);
+                log::debug!("after {} bad file names rejecting disk",bad_names);
                 return Err(Box::new(Error::Syntax));
             }
             if !self.add_file(&mut ans,fat_typ,i)? {

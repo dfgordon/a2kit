@@ -327,7 +327,7 @@ const STATEMENTS_JSON: &str = r#"
         "`RIGHT$ (sexpr,aexpr)`"
     ],
     "tok_rnd": [
-        "This is a uniform deviate between 0 and 1. Positive arguments change the seed",
+        "Random number in range [0,1). Positive argument continues sequence. Negative argument starts new sequence. Zero argument returns previous result.",
         "`RND (aexpr)`"
     ],
     "tok_roteq": [

@@ -3,7 +3,6 @@
 //! This module is concerned with displaying the directory.  Most of the
 //! machinery has to do with emulating the many CP/M v3 display options.
 
-use log::{trace,debug,error};
 use colored::Colorize;
 use std::collections::BTreeSet;
 use regex::Regex;
@@ -76,7 +75,7 @@ fn extend_fragment(short: &str,len: usize) -> Result<String,DYNERR> {
             match &short[curs..curs+1] {
                 "*" => {
                     if curs+1!=short.len() {
-                        error!("wildcard in illegal position");
+                        log::error!("wildcard in illegal position");
                         return Err(Box::new(types::Error::BadFormat));
                     }
                     for _i in curs..len {
@@ -200,13 +199,13 @@ impl DirOptions {
         if curs >= opt.len() {
             return Some(Err(Box::new(types::Error::BadFormat)));
         }
-        trace!("wildcard pattern `{}`",ans.pattern);
+        log::trace!("wildcard pattern `{}`",ans.pattern);
         // there is an interaction between `full` and `size` that depends on order
         ans.full = true;
         loop {
             match word_patt.find(&opt[curs..]) {
                 Some(m) => {
-                    trace!("matching argument `{}`",m.as_str());
+                    log::trace!("matching argument `{}`",m.as_str());
                     let name = m.as_str().to_uppercase();
                     match name.as_str() {
                         "FULL" => {
@@ -265,13 +264,13 @@ impl DirOptions {
                                 ans.user = BTreeSet::from([0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15]);
                             } else {
                                 for v in vals {
-                                    debug!("user asked for USER={}",v);
+                                    log::debug!("user asked for USER={}",v);
                                     match str::parse::<u8>(&v) {
                                         Ok(user) if user < types::USER_END => {
                                             ans.user.insert(user);
                                         },
                                         Ok(user) => {
-                                            error!("invalid user number {}",user);
+                                            log::error!("invalid user number {}",user);
                                             return Some(Err(Box::new(types::Error::BadFormat)));
                                         },
                                         Err(e) => {
@@ -282,13 +281,13 @@ impl DirOptions {
                             }
                         },
                         _ => {
-                            error!("unrecognized option `{}`",&name);
+                            log::error!("unrecognized option `{}`",&name);
                             return Some(Err(Box::new(types::Error::BadFormat)));
                         }
                     }
                 },
                 None => {
-                    error!("syntax error in CP/M options `{}`",opt);
+                    log::error!("syntax error in CP/M options `{}`",opt);
                     return Some(Err(Box::new(types::Error::BadFormat)));
                 }
             }
@@ -303,7 +302,7 @@ impl DirOptions {
                     return Some(Ok(ans));
                 },
                 _ => {
-                    error!("syntax error in CP/M options `{}`",opt);
+                    log::error!("syntax error in CP/M options `{}`",opt);
                     return Some(Err(Box::new(types::Error::BadFormat)));
                 }
             }

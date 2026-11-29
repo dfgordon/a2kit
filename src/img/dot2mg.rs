@@ -5,7 +5,6 @@
 
 use chrono;
 use std::str::FromStr;
-use log::{warn,debug,info,error};
 use a2kit_macro::{DiskStructError,DiskStruct};
 use a2kit_macro_derive::DiskStruct;
 use crate::img;
@@ -84,7 +83,7 @@ impl Dot2mg {
             (img::names::A2_800_KIND,None) => Box::new(img::dsk_po::PO::create(1600)),
             (img::names::A2_HD_MAX,None) => Box::new(img::dsk_po::PO::create(65535)),
             _ => {
-                error!("the disk kind could not be paired with the wrapped image");
+                log::error!("the disk kind could not be paired with the wrapped image");
                 return Err(Box::new(img::Error::ImageTypeMismatch));
             }
         };
@@ -106,7 +105,7 @@ impl Dot2mg {
             img::DiskImageType::PO => (1, actual_blocks, capacity),
             img::DiskImageType::NIB => (2, actual_blocks, img::nib::TRACK_BYTE_CAPACITY_NIB as u32*35),
             _ => {
-                error!("attempt to wrap unsupported image type in 2MG");
+                log::error!("attempt to wrap unsupported image type in 2MG");
                 return Err(Box::new(img::Error::ImageTypeMismatch));
             }
         };
@@ -156,7 +155,7 @@ impl img::DiskImage for Dot2mg {
     }
     fn write_block(&mut self, addr: Block, dat: &[u8]) -> STDRESULT {
         if self.header.flags[3]>127 {
-            error!("2MG disk is write protected");
+            log::error!("2MG disk is write protected");
             return Err(Box::new(img::Error::SectorAccess));
         }
         self.raw_img.write_block(addr,dat)
@@ -166,7 +165,7 @@ impl img::DiskImage for Dot2mg {
     }
     fn write_sector(&mut self,trk: super::Track,sec: super::Sector,dat: &[u8]) -> STDRESULT {
         if self.header.flags[3]>127 {
-            error!("2MG disk is write protected");
+            log::error!("2MG disk is write protected");
             return Err(Box::new(img::Error::SectorAccess));
         }
         self.raw_img.write_sector(trk,sec,dat)
@@ -177,38 +176,38 @@ impl img::DiskImage for Dot2mg {
         }
         let header = Header::from_bytes(&data[0..64].to_vec())?;
         match header.magic {
-            [0x32,0x49,0x4D,0x47] => info!("identified 2MG header"),
+            [0x32,0x49,0x4D,0x47] => log::info!("identified 2MG header"),
             _ => return Err(DiskStructError::UnexpectedValue)
         }
         if u16::from_le_bytes(header.header_len)!=64 {
-            warn!("unexpected 2MG header length {}",u16::from_le_bytes(header.header_len));
+            log::warn!("unexpected 2MG header length {}",u16::from_le_bytes(header.header_len));
         }
         if u16::from_le_bytes(header.version)!=1 {
-            warn!("unexpected 2MG version {}",u16::from_le_bytes(header.version));
+            log::warn!("unexpected 2MG version {}",u16::from_le_bytes(header.version));
         }
         let fmt = u32::from_le_bytes(header.img_fmt);
         if fmt>2 {
-            error!("illegal 2MG format {}",fmt);
+            log::error!("illegal 2MG format {}",fmt);
             return Err(DiskStructError::IllegalValue);
         }
         let blocks = u32::from_le_bytes(header.blocks);
         let offset = u32::from_le_bytes(header.data_offset) as usize;
         let len = u32::from_le_bytes(header.data_len) as usize;
         if data.len()<offset+len {
-            error!("end of data {} runs past EOF",offset+len);
+            log::error!("end of data {} runs past EOF",offset+len);
             return Err(DiskStructError::OutOfData);
         }
         let raw_img: Box<dyn img::DiskImage> = match fmt {
             0 => {
-                info!("2MG flagged as DOS ordered");
+                log::info!("2MG flagged as DOS ordered");
                 Box::new(img::dsk_do::DO::from_bytes(&data[offset..offset+len])?)
             },
             1 => {
-                info!("2MG flagged as ProDOS ordered");
+                log::info!("2MG flagged as ProDOS ordered");
                 Box::new(img::dsk_po::PO::from_bytes(&data[offset..offset+len])?)
             },
             2 => {
-                info!("2MG flagged as nibbles");
+                log::info!("2MG flagged as nibbles");
                 Box::new(img::nib::Nib::from_bytes(&data[offset..offset+len])?)
             },
             _ => panic!("unhandled format")
@@ -217,15 +216,15 @@ impl img::DiskImage for Dot2mg {
         let comment_len = u32::from_le_bytes(header.comment_len) as usize;
         let mut comment = String::new();
         if data.len()<comment_off+comment_len {
-            warn!("end of comment {} runs past EOF, ignoring",comment_off+comment_len);
+            log::warn!("end of comment {} runs past EOF, ignoring",comment_off+comment_len);
         } else {
             comment = match String::from_utf8(data[comment_off..comment_off+comment_len].to_vec()) {
                 Ok(s) => {
-                    info!("2MG comment: {}",s);
+                    log::info!("2MG comment: {}",s);
                     s
                 },
                 _ => {
-                    warn!("comment field could not be read as UTF8 string");
+                    log::warn!("comment field could not be read as UTF8 string");
                     "".to_string()
                 }
             };
@@ -234,15 +233,15 @@ impl img::DiskImage for Dot2mg {
         let creator_len = u32::from_le_bytes(header.creator_len) as usize;
         let mut creator_info = String::new();
         if data.len()<creator_offset+creator_len {
-            warn!("end of creator info {} runs past EOF, ignoring",creator_offset+creator_len);
+            log::warn!("end of creator info {} runs past EOF, ignoring",creator_offset+creator_len);
         } else {
             creator_info = match String::from_utf8(data[creator_offset..creator_offset+creator_len].to_vec()) {
                 Ok(s) => {
-                    info!("2MG creator info: {}",s);
+                    log::info!("2MG creator info: {}",s);
                     s
                 },
                 _ => {
-                    warn!("creator info could not be read as UTF8 string");
+                    log::warn!("creator info could not be read as UTF8 string");
                     "".to_string()
                 }
             };
@@ -251,7 +250,7 @@ impl img::DiskImage for Dot2mg {
             return Err(DiskStructError::UnexpectedSize);
         }
         if fmt==1 && blocks as usize * BLOCK_SIZE as usize != raw_img.nominal_capacity().unwrap() {
-            error!("2MG block count does not match data size");
+            log::error!("2MG block count does not match data size");
             return Err(DiskStructError::UnexpectedSize);
         }
         Ok(Self {
@@ -287,11 +286,11 @@ impl img::DiskImage for Dot2mg {
         ans.append(&mut self.header.to_bytes());
         ans.append(&mut self.raw_img.to_bytes());
         if !self.comment.is_ascii() {
-            warn!("2MG comment is not ASCII");
+            log::warn!("2MG comment is not ASCII");
         }
         ans.append(&mut self.comment.as_bytes().to_vec());
         if !self.creator_info.is_ascii() {
-            warn!("2MG creator info is not ASCII");
+            log::warn!("2MG creator info is not ASCII");
         }
         ans.append(&mut self.creator_info.as_bytes().to_vec());
         return ans;
@@ -344,11 +343,11 @@ impl img::DiskImage for Dot2mg {
     }
     fn put_metadata(&mut self,key_path: &Vec<String>,maybe_str_val: &json::JsonValue) -> STDRESULT {
         if let Some(val) = maybe_str_val.as_str() {
-            debug!("put key `{:?}` with val `{}`",key_path,val);
+            log::debug!("put key `{:?}` with val `{}`",key_path,val);
             meta::test_metadata(key_path, self.what_am_i())?;
             if key_path.len()>2 && key_path[1]=="header" {
                 if RO_META_ITEMS.contains(&key_path[2].as_str()) {
-                    warn!("skipping read-only `{}`",key_path[2]);
+                    log::warn!("skipping read-only `{}`",key_path[2]);
                     return Ok(());
                 }
             }
@@ -359,7 +358,7 @@ impl img::DiskImage for Dot2mg {
             putString!(val,key_path,mg,self.comment);
             putString!(val,key_path,mg,self.creator_info);
         }
-        error!("unresolved key path {:?}",key_path);
+        log::error!("unresolved key path {:?}",key_path);
         Err(Box::new(img::Error::MetadataMismatch))
     }
 }

@@ -6,7 +6,11 @@ use std::format;
 use num_traits::abs;
 
 pub struct AddressHovers {
-    amap: HashMap<u16,String>
+    amap: a2memory::MemoryMap,
+    /// this maps an address that is part of a range to the base of that range,
+    /// so the user can hover on, say, the high byte of a word and still get
+    /// information on that word.
+    base_map: HashMap<u16,u16>
 }
 
 const OFFSET_NAMES: [(&str,[&str;6]);4] = [
@@ -16,7 +20,7 @@ const OFFSET_NAMES: [(&str,[&str;6]);4] = [
     ("unpacked float",["1","2","3","4","5","6"])
 ];
 
-fn create_hover(addr_base: u16,offset: u16,info: &a2memory::AddressInfo) -> String {
+fn create_hover(addr_base: u16,offset: u16,info: &a2memory::AddressInfo,docstr: Option<(String,String)>) -> String {
     let offset_names = HashMap::from(OFFSET_NAMES);
     let addr_unsigned = addr_base as i32 + offset as i32;
     let addr_signed = addr_unsigned - 1 - u16::MAX as i32;
@@ -42,17 +46,17 @@ fn create_hover(addr_base: u16,offset: u16,info: &a2memory::AddressInfo) -> Stri
     if let Some(note) = &info.note {
         ans += &format!("Note: {}\n\n",note);
     }
+    if let Some(docstr) = docstr {
+        ans += &format!("{} docstring:\n\n```\n{}\n```",docstr.0,docstr.1)
+    }
     ans
 }
 
 impl AddressHovers {
     pub fn new() -> Self {
-        let mut hov = Self {
-            amap: HashMap::new()
-        };
-        let main_map = a2memory::MemoryMap::new();
-        let raw_map = main_map.get_all();
-        for (addr,info) in raw_map {
+        let amap = a2memory::MemoryMap::new();
+        let mut base_map = HashMap::new();
+        for (addr,info) in amap.get_all() {
             let bytes = match info.typ.as_str() {
                 "word" => 2,
                 "vector" => 3,
@@ -61,11 +65,13 @@ impl AddressHovers {
                 _ => 1
             };
             for offset in 0..bytes {
-                let hov_str = create_hover(*addr, offset, info);
-                hov.amap.insert(*addr + offset,hov_str);
+                base_map.insert(*addr + offset,*addr);
             }
         }
-        hov
+        Self {
+            amap,
+            base_map
+        }
     }
     /// OK to pass out of range number; negative address will be translated if possible
     pub fn get(&self,addr: i64) -> Option<String> {
@@ -76,7 +82,18 @@ impl AddressHovers {
             true => addr as u16,
             false => (addr + 1 + u16::MAX as i64) as u16
         };
-        self.amap.get(&addr16).cloned()
+        let Some(base) = self.base_map.get(&addr16) else {
+            return None;
+        };
+        let Some(info) = self.amap.get_one(*base as i64) else {
+            return None;
+        };
+        let vendor_name = self.amap.get_vendor_name(*base as i64).unwrap_or("Unknown".to_string());
+        let docstr = match self.amap.get_vendor_docstring(*base as i64, None, None) {
+            Some(docs) => Some((vendor_name,docs)),
+            None => None
+        };
+        Some(create_hover(*base,addr16-*base,&info,docstr))
     }
     pub fn get_from_node(&self,curs: &tree_sitter::TreeCursor,line: &str) -> Option<String> {
         if curs.node().kind() == "num" {

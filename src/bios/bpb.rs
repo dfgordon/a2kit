@@ -4,7 +4,6 @@
 //! Implementation is based on Microsoft Hardware White Paper,
 //! "FAT: General Overview of On-Disk Format,"" Dec. 6, 2000.
 
-use log::debug;
 use crate::{STDRESULT,DYNERR};
 
 // a2kit_macro automatically derives `new`, `to_bytes`, `from_bytes`, and `length` from a DiskStruct.
@@ -150,28 +149,28 @@ impl BPBFoundation {
         let mut ans = true;
         let bytes = u16::from_le_bytes(self.bytes_per_sec) as u64;
         if ![512,1024,2048,4096].contains(&bytes) {
-            debug!("invalid bytes per sector {}",bytes);
+            log::debug!("invalid bytes per sector {}",bytes);
             ans = false;
         }
         if ![1,2,4,8,16,32,64,128].contains(&self.sec_per_clus) {
-            debug!("invalid sectors per cluster {}",self.sec_per_clus);
+            log::debug!("invalid sectors per cluster {}",self.sec_per_clus);
             ans = false;
         }
         if self.reserved_sectors==[0,0] {
-            debug!("invalid count of reserved sectors 0");
+            log::debug!("invalid count of reserved sectors 0");
             ans = false;
         }
         if self.num_fats==0 {
-            debug!("invalid count of FATs 0");
+            log::debug!("invalid count of FATs 0");
             ans = false;
         }
         let entries = u16::from_le_bytes(self.root_ent_cnt) as u64;
         if bytes > 0 && (entries*32)%bytes != 0 {
-            debug!("invalid entry count {}",entries);
+            log::debug!("invalid entry count {}",entries);
             ans = false;
         }
         if self.tot_sec_16==[0,0] && self.tot_sec_32==[0,0,0,0] {
-            debug!("invalid sector count 0");
+            log::debug!("invalid sector count 0");
             ans = false;
         }
         ans
@@ -349,12 +348,12 @@ impl BootSector {
     pub fn verify(sec_data: &Vec<u8>) -> bool {
         let mut ans = true;
         if sec_data.len()<512 {
-            debug!("sector too small");
+            log::debug!("sector too small");
             return false;
         }
         let signature = [sec_data[510],sec_data[511]];
         if signature!=BOOT_SIGNATURE {
-            debug!("signature mismatch");
+            log::debug!("signature mismatch");
             ans = false;
         }
         let bpb = BPBFoundation::from_bytes(&sec_data[11..36].to_vec()).expect(RCH);
@@ -365,15 +364,15 @@ impl BootSector {
             _ => u16::from_le_bytes(bpb.fat_size_16) as u64
         };
         if fat_secs==0 {
-            debug!("invalid count of FAT sectors 0");
+            log::debug!("invalid count of FAT sectors 0");
             ans = false;
         }
         if bpb.tot_sec() <= bpb.res_secs() as u64 + (bpb.num_fats as u64 * fat_secs) + bpb.root_dir_secs() {
-            debug!("data region came out 0 or negative");
+            log::debug!("data region came out 0 or negative");
             ans = false;
         }
         if ans {
-            debug!("BPB counts: {} tot, {} res, {}x{} FAT, {} root",bpb.tot_sec(),fat_secs,bpb.num_fats,bpb.res_secs(),bpb.root_dir_secs());
+            log::debug!("BPB counts: {} tot, {} res, {}x{} FAT, {} root",bpb.tot_sec(),fat_secs,bpb.num_fats,bpb.res_secs(),bpb.root_dir_secs());
         }
         ans
     }
